@@ -140,6 +140,47 @@ def test_startup_window_is_maximized_on_windows(workflow):
     assert workflow.startup_states == (["zoomed"] if sys.platform == "win32" else [])
 
 
+def test_registration_actions_have_separate_rows(workflow):
+    captions = ("Register", "Structure copy", "Send to Aria")
+    actions = {
+        widget.cget("text"): widget
+        for widget in descendants(workflow.sections["Manual workflow"])
+        if isinstance(widget, (tk.Button, tk.Label)) and widget.cget("text") in captions
+    }
+    register = actions["Register"]
+    for row, caption in enumerate(captions):
+        action = actions[caption]
+        assert action.master == register.master
+        assert action.grid_info()["row"] == row
+        assert action.grid_info()["column"] == 0
+        assert len(register.master.grid_slaves(row=row, column=1)) == 1
+
+
+def test_sent_history_is_taller_and_scrollable(workflow):
+    tree = workflow.sent_tree
+    sent_panel = tree.master
+    right_panel = sent_panel.master
+    console = right_panel.grid_slaves(row=2, column=0)[0]
+    scrollbar = sent_panel.grid_slaves(row=1, column=1)[0]
+    root = tree.winfo_toplevel()
+
+    assert scrollbar.cget("orient") == "vertical"
+    for index in range(30):
+        tree.insert("", "end", values=(f"Demo series {index}", "MR", 1, ""))
+    root.deiconify()
+    root.update()
+
+    assert sent_panel.winfo_height() > console.winfo_height()
+    assert 0.0 == tree.yview()[0] < tree.yview()[1] < 1.0
+    assert scrollbar.get() == tree.yview()
+
+    scrollbar.tk.call(scrollbar.cget("command"), "moveto", 1.0)
+    tree.update_idletasks()
+    assert tree.yview()[0] > 0.0
+    assert tree.yview()[1] == 1.0
+    assert scrollbar.get() == tree.yview()
+
+
 def test_workflow_sections_and_stop_during_base_plan_fetch(workflow):
     assert list(workflow.sections) == ["Settings", "Full automation", "Manual workflow"]
     assert [item.cget("text") for item in workflow.settings] == [
@@ -246,7 +287,7 @@ def test_stopped_registration_keeps_its_propagation_setting(workflow, monkeypatc
         widget for widget in descendants(workflow.sections["Manual workflow"])
         if isinstance(widget, tk.Label) and widget.cget("text") == "Structure copy"
     )
-    copy_status = next(widget for widget in copy_caption.master.winfo_children() if widget != copy_caption)
+    copy_status = copy_caption.master.grid_slaves(row=copy_caption.grid_info()["row"], column=1)[0]
     assert copy_status.cget("text") == ""
 
     def copy_structures(*_, propagate_ptvs, **__):

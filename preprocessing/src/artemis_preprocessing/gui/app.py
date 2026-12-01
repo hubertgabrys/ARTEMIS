@@ -502,12 +502,13 @@ def main():
     right_panel = tk.Frame(root)
     right_panel.grid(row=2, column=1, sticky="nsew", padx=(5, 10), pady=(0, 10))
     right_panel.grid_columnconfigure(0, weight=1)
-    right_panel.grid_rowconfigure(2, weight=1)
+    right_panel.grid_rowconfigure(0, weight=3, uniform="output")
+    right_panel.grid_rowconfigure(2, weight=2, uniform="output")
 
     # Console output widget
     console_label = tk.Label(right_panel, text="Console:")
     console_label.grid(row=1, column=0, sticky="w", pady=(10, 0))
-    console = ScrolledText(right_panel, state="disabled", width=64, height=14)
+    console = ScrolledText(right_panel, state="disabled", width=64, height=11)
     console.grid(row=2, column=0, sticky="nsew")
 
     # Redirect stdout and stderr to the console widget
@@ -1398,13 +1399,11 @@ def main():
 
     btn_register = tk.Button(registration_actions, text="Register", command=on_register)
     btn_register.grid(row=0, column=0, sticky="w")
-    register_status.grid(row=0, column=1, sticky="w", padx=(0, 8))
+    register_status.grid(row=0, column=1, sticky="w", padx=(8, 0))
 
-    copy_status_row = tk.Frame(registration_actions)
-    copy_status_row.grid(row=1, column=0, columnspan=4, sticky="w")
-    tk.Label(copy_status_row, text="Structure copy").pack(side="left")
-    copy_status = tk.Label(copy_status_row, text="", font=("Helvetica", 14))
-    copy_status.pack(side="left")
+    tk.Label(registration_actions, text="Structure copy").grid(row=1, column=0, sticky="w", pady=2)
+    copy_status = tk.Label(registration_actions, text="", font=("Helvetica", 14))
+    copy_status.grid(row=1, column=1, sticky="w", padx=(8, 0))
 
     send_status = tk.Label(registration_actions, text="", font=("Helvetica", 14))
     send_progress = ttk.Progressbar(manual_frame, length=200, mode="determinate")
@@ -1414,8 +1413,10 @@ def main():
         sent_panel,
         columns=("series", "modality", "files", "sent_at"),
         show="headings",
-        height=6,
+        height=11,
     )
+    sent_scrollbar = tk.Scrollbar(sent_panel, orient="vertical", command=sent_tree.yview)
+    sent_tree.configure(yscrollcommand=sent_scrollbar.set)
     sent_tree.heading("series", text="Series")
     sent_tree.heading("modality", text="Modality")
     sent_tree.heading("files", text="Files")
@@ -1619,8 +1620,8 @@ def main():
         poll_queue()
 
     btn_send = tk.Button(registration_actions, text="Send to Aria", command=on_send_to_aria)
-    btn_send.grid(row=0, column=2, sticky="w")
-    send_status.grid(row=0, column=3, sticky="w")
+    btn_send.grid(row=2, column=0, sticky="w")
+    send_status.grid(row=2, column=1, sticky="w", padx=(8, 0))
     send_progress.grid(row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
     send_progress.grid_remove()
 
@@ -1636,8 +1637,11 @@ def main():
     cleanup_status.grid(row=7, column=1, sticky="w")
 
     sent_panel.grid(row=0, column=0, sticky="nsew")
-    sent_label.pack(anchor="w")
-    sent_tree.pack(fill="both", expand=True)
+    sent_panel.grid_columnconfigure(0, weight=1)
+    sent_panel.grid_rowconfigure(1, weight=1)
+    sent_label.grid(row=0, column=0, sticky="w")
+    sent_tree.grid(row=1, column=0, sticky="nsew")
+    sent_scrollbar.grid(row=1, column=1, sticky="ns")
 
     def set_selected_series(uid, label):
         """Update the dropdown selection variables with *uid* and *label*."""
