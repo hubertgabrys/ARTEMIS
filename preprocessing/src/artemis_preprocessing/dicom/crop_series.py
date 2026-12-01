@@ -15,7 +15,11 @@ from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
 from pydicom.uid import generate_uid
 
-from artemis_preprocessing.dicom.copy_structures import copy_structures
+from artemis_preprocessing.dicom.copy_structures import (
+    _prepare_structure_copy,
+    _save_structure_copy,
+    _write_staged_rtstruct,
+)
 from artemis_preprocessing.utils import get_datetime
 
 
@@ -654,13 +658,34 @@ def crop_registered_series(
     ``status="failed"``.
     """
 
+    return _crop_registered_series(
+        current_directory, series_uid, Path(rtstruct_path),
+        roi_suffix=roi_suffix, padding_slices=padding_slices,
+        in_plane_crop_pixels=in_plane_crop_pixels,
+    )
+
+
+def _crop_registered_series(
+    current_directory: str,
+    series_uid: str,
+    rtstruct_path: Path,
+    *,
+    roi_suffix: str = "+2cm_Ph",
+    padding_slices: int = 2,
+    in_plane_crop_pixels: int = 96,
+    build_rtstruct=None,
+) -> CropResult:
     try:
         if padding_slices < 0:
             raise CropSeriesError("padding_slices must be non-negative")
         if in_plane_crop_pixels <= 0:
             raise CropSeriesError("in_plane_crop_pixels must be positive")
 
-        rtstruct = pydicom.dcmread(rtstruct_path)
+        rtstruct = (
+            pydicom.dcmread(rtstruct_path)
+            if build_rtstruct is None
+            else build_rtstruct(ring_only=True)
+        )
         matching_count = _matching_roi_count(rtstruct, roi_suffix)
         roi_name, roi_contour = _find_matching_contour(rtstruct, roi_suffix)
         if matching_count != 1 or roi_contour is None:
@@ -792,7 +817,7 @@ def crop_registered_series(
             source_series_uid=series_uid,
             slices=slices,
         )
-        resolved_rtstruct_path = Path(rtstruct_path).resolve()
+        resolved_rtstruct_path = rtstruct_path.resolve()
         if resolved_rtstruct_path not in affected_objects:
             raise CropSeriesError(
                 f"RTSTRUCT does not reference source image series {series_uid}"
@@ -802,6 +827,32 @@ def crop_registered_series(
             tempfile.mkdtemp(prefix=".crop_staging_", dir=current_directory)
         )
         try:
+            staged_files = _stage_cropped_slices(
+                retained_slices,
+                crop_pixels=in_plane_crop_pixels,
+                derived_series_uid=derived_series_uid,
+                sop_uid_map=sop_uid_map,
+                staging_directory=staging_directory,
+            )
+            if build_rtstruct is not None:
+                # Use the original image positions to locate the midpoints
+                # between retained and discarded slices.
+                lower = (
+                    positions[first_kept - 1:first_kept + 1].mean()
+                    if first_kept else coverage_start
+                )
+                upper = (
+                    positions[last_kept:last_kept + 2].mean()
+                    if last_kept < len(slices) - 1 else coverage_end
+                )
+                print(
+                    f"{get_datetime()} Staged {len(retained_slices)} cropped slices. "
+                    "Propagating remaining structures..."
+                )
+                affected_objects[resolved_rtstruct_path] = build_rtstruct(
+                    target_slice_range=(normal, lower, upper)
+                )
+
             staged_reference_files = []
             for index, (path, dataset) in enumerate(affected_objects.items()):
                 if str(getattr(dataset, "Modality", "")) == "RTSTRUCT":
@@ -826,16 +877,12 @@ def crop_registered_series(
                     sop_uid_map=sop_uid_map,
                 )
                 staged_path = staging_directory / f"reference_{index:06d}.tmp"
-                pydicom.dcmwrite(staged_path, updated, write_like_original=False)
+                if build_rtstruct is not None and path == resolved_rtstruct_path:
+                    _write_staged_rtstruct(staged_path, updated)
+                else:
+                    pydicom.dcmwrite(staged_path, updated, write_like_original=False)
                 staged_reference_files.append((staged_path, path))
 
-            staged_files = _stage_cropped_slices(
-                retained_slices,
-                crop_pixels=in_plane_crop_pixels,
-                derived_series_uid=derived_series_uid,
-                sop_uid_map=sop_uid_map,
-                staging_directory=staging_directory,
-            )
             _commit_staged_crop(
                 staged_files=[*staged_reference_files, *staged_files],
                 files_to_delete=[item.path for item in to_delete],
@@ -879,35 +926,11 @@ def copy_structures_and_crop(
     progress_callback=None,
     propagate_ptvs: bool = False,
 ) -> CropResult:
-    """Copy transformed structures, then crop their registered image series.
+    """Stage the ring-driven crop, then propagate onto the retained images."""
+    if not series_uid:
+        raise RuntimeError("Cannot crop registered image series without a Series Instance UID")
 
-    A skipped crop is a successful copy-only outcome. A failed crop, or an
-    exception raised while attempting it, restores the target RTSTRUCT exactly
-    as it was before the copy (or removes an RTSTRUCT created by the copy).
-    """
-
-    current_path = Path(current_directory)
-    rtstruct_snapshots: dict[Path, bytes] = {}
-    canonical_target = (
-        (current_path / f"RS_{series_uid}.dcm").resolve()
-        if series_uid
-        else None
-    )
-    for candidate in current_path.iterdir():
-        if not candidate.is_file():
-            continue
-        resolved_candidate = candidate.resolve()
-        if resolved_candidate == canonical_target:
-            rtstruct_snapshots[resolved_candidate] = candidate.read_bytes()
-            continue
-        try:
-            dataset = pydicom.dcmread(candidate, stop_before_pixels=True)
-        except Exception:
-            continue
-        if str(getattr(dataset, "Modality", "")) == "RTSTRUCT":
-            rtstruct_snapshots[resolved_candidate] = candidate.read_bytes()
-
-    rtstruct_path = copy_structures(
+    rtstruct_path, build_rtstruct = _prepare_structure_copy(
         current_directory,
         patient_id,
         rtplan_label,
@@ -917,52 +940,9 @@ def copy_structures_and_crop(
         progress_callback=progress_callback,
         propagate_ptvs=propagate_ptvs,
     )
-    resolved_rtstruct_path = Path(rtstruct_path).resolve()
-
-    def restore_pre_copy_rtstruct() -> None:
-        original = rtstruct_snapshots.get(resolved_rtstruct_path)
-        if original is None:
-            resolved_rtstruct_path.unlink(missing_ok=True)
-            return
-
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f".{resolved_rtstruct_path.name}.rollback_",
-            dir=resolved_rtstruct_path.parent,
-        )
-        temporary_path = Path(temporary_name)
-        try:
-            with os.fdopen(descriptor, "wb") as temporary_file:
-                temporary_file.write(original)
-                temporary_file.flush()
-                os.fsync(temporary_file.fileno())
-            os.replace(temporary_path, resolved_rtstruct_path)
-        finally:
-            temporary_path.unlink(missing_ok=True)
-
-    try:
-        if not series_uid:
-            result = CropResult(
-                status="failed",
-                error="Cannot crop registered image series without a Series Instance UID",
-            )
-        else:
-            result = crop_registered_series(
-                current_directory,
-                series_uid,
-                rtstruct_path,
-            )
-    except Exception:
-        restore_pre_copy_rtstruct()
-        raise
-
-    if result.status not in {"cropped", "skipped"}:
-        try:
-            restore_pre_copy_rtstruct()
-        except Exception as rollback_exc:
-            raise RuntimeError(
-                f"Image-series crop failed: {result.error}; "
-                f"failed to restore pre-copy RTSTRUCT: {rollback_exc}"
-            ) from rollback_exc
+    result = _crop_registered_series(
+        current_directory, series_uid, rtstruct_path, build_rtstruct=build_rtstruct,
+    )
 
     if result.status == "cropped":
         print(
@@ -972,6 +952,7 @@ def copy_structures_and_crop(
             f"{result.cropped_columns}x{result.cropped_rows} pixels"
         )
     elif result.status == "skipped":
+        _save_structure_copy(rtstruct_path, build_rtstruct())
         print(f"{get_datetime()} Crop skipped: {result.warning}")
     else:
         raise RuntimeError(f"Image-series crop failed: {result.error}")

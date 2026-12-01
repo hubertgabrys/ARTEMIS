@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pydicom
 import pytest
+import SimpleITK as sitk
 from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
 from pydicom.encaps import encapsulate
 from pydicom.sequence import Sequence
@@ -20,7 +21,7 @@ from pydicom.uid import (
     generate_uid,
 )
 
-from artemis_preprocessing.dicom import crop_series
+from artemis_preprocessing.dicom import copy_structures, crop_series
 from artemis_preprocessing.dicom.crop_series import crop_registered_series
 
 
@@ -1018,384 +1019,230 @@ def test_replacement_failure_rolls_back_all_files(tmp_path: Path, monkeypatch):
     assert _snapshot(tmp_path) == before
 
 
-def test_copy_and_crop_common_path_returns_skipped_result(monkeypatch):
-    calls = []
-
-    def fake_copy(*args, **kwargs):
-        calls.append("copy")
-        return "/tmp/RS_test.dcm"
-
-    def fake_crop(*args, **kwargs):
-        calls.append("crop")
-        return crop_series.CropResult(status="skipped", warning="no unique ROI")
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(crop_series, "crop_registered_series", fake_crop)
-
-    result = crop_series.copy_structures_and_crop(
-        "/tmp",
-        "patient",
-        "plan",
-        object(),
-        series_uid="1.2.3",
-        base_series_uid="4.5.6",
+def _registered_copy_case(tmp_path: Path, monkeypatch, rois, **image_options):
+    base_root = tmp_path / "base"
+    base_directory = base_root / "patient" / "plan_1a"
+    base_directory.mkdir(parents=True)
+    monkeypatch.setenv("BASEPLAN_DIR", str(base_root))
+    base_series_uid = generate_uid()
+    base_path = _write_rtstruct(
+        base_directory / "RS.dcm", series_uid=base_series_uid,
+        image_records=[], rois=rois,
     )
-
-    assert result.status == "skipped"
-    assert calls == ["copy", "crop"]
-
-
-def test_copy_and_crop_passes_ptv_option_to_structure_copy(monkeypatch):
-    options = []
-
-    def fake_copy(*args, **kwargs):
-        options.append(kwargs["propagate_ptvs"])
-        return "/tmp/RS_test.dcm"
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(
-        crop_series,
-        "crop_registered_series",
-        lambda *args, **kwargs: crop_series.CropResult(status="skipped"),
-    )
-
-    crop_series.copy_structures_and_crop(
-        "/tmp", "patient", "plan", object(),
-        series_uid="1.2.3", base_series_uid="4.5.6", propagate_ptvs=True,
-    )
-
-    assert options == [True]
-
-
-def test_copy_and_crop_common_path_raises_on_crop_failure(monkeypatch):
-    monkeypatch.setattr(
-        crop_series,
-        "copy_structures",
-        lambda *args, **kwargs: "/tmp/RS_test.dcm",
-    )
-    monkeypatch.setattr(
-        crop_series,
-        "crop_registered_series",
-        lambda *args, **kwargs: crop_series.CropResult(
-            status="failed", error="invalid geometry"
-        ),
-    )
-
-    with pytest.raises(RuntimeError, match="invalid geometry"):
-        crop_series.copy_structures_and_crop(
-            "/tmp",
-            "patient",
-            "plan",
-            object(),
-            series_uid="1.2.3",
-            base_series_uid="4.5.6",
-        )
-
-
-def test_copy_and_crop_failure_restores_exact_pre_copy_rtstruct(
-    tmp_path: Path, monkeypatch
-):
-    series_uid = "1.2.3"
-    rtstruct_path = tmp_path / f"RS_{series_uid}.dcm"
-    original = b"exact original RTSTRUCT bytes\x00\xff"
-    copied = b"copied contour content"
-    rtstruct_path.write_bytes(original)
-
-    def fake_copy(*args, **kwargs):
-        rtstruct_path.write_bytes(copied)
-        return str(rtstruct_path)
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(
-        crop_series,
-        "crop_registered_series",
-        lambda *args, **kwargs: crop_series.CropResult(
-            status="failed", error="invalid geometry"
-        ),
-    )
-
-    with pytest.raises(RuntimeError, match="invalid geometry"):
-        crop_series.copy_structures_and_crop(
-            str(tmp_path),
-            "patient",
-            "plan",
-            object(),
-            series_uid=series_uid,
-            base_series_uid="4.5.6",
-        )
-
-    assert rtstruct_path.read_bytes() == original
-
-
-def test_copy_and_crop_exception_restores_pre_copy_rtstruct(
-    tmp_path: Path, monkeypatch
-):
-    series_uid = "1.2.3"
-    rtstruct_path = tmp_path / f"RS_{series_uid}.dcm"
-    original = b"original"
-    rtstruct_path.write_bytes(original)
-
-    def fake_copy(*args, **kwargs):
-        rtstruct_path.write_bytes(b"copied")
-        return str(rtstruct_path)
-
-    def raise_during_crop(*args, **kwargs):
-        raise OSError("unexpected crop exception")
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(crop_series, "crop_registered_series", raise_during_crop)
-
-    with pytest.raises(OSError, match="unexpected crop exception"):
-        crop_series.copy_structures_and_crop(
-            str(tmp_path),
-            "patient",
-            "plan",
-            object(),
-            series_uid=series_uid,
-            base_series_uid="4.5.6",
-        )
-
-    assert rtstruct_path.read_bytes() == original
-
-
-def test_copy_and_crop_failure_removes_new_rtstruct(tmp_path: Path, monkeypatch):
-    series_uid = "1.2.3"
-    rtstruct_path = tmp_path / f"RS_{series_uid}.dcm"
-
-    def fake_copy(*args, **kwargs):
-        rtstruct_path.write_bytes(b"new copied RTSTRUCT")
-        return str(rtstruct_path)
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(
-        crop_series,
-        "crop_registered_series",
-        lambda *args, **kwargs: crop_series.CropResult(
-            status="failed", error="invalid geometry"
-        ),
-    )
-
-    with pytest.raises(RuntimeError, match="invalid geometry"):
-        crop_series.copy_structures_and_crop(
-            str(tmp_path),
-            "patient",
-            "plan",
-            object(),
-            series_uid=series_uid,
-            base_series_uid="4.5.6",
-        )
-
-    assert not rtstruct_path.exists()
-
-
-def test_copy_and_crop_skipped_keeps_copied_rtstruct(tmp_path: Path, monkeypatch):
-    series_uid = "1.2.3"
-    rtstruct_path = tmp_path / f"RS_{series_uid}.dcm"
-    rtstruct_path.write_bytes(b"original")
-
-    def fake_copy(*args, **kwargs):
-        rtstruct_path.write_bytes(b"copied")
-        return str(rtstruct_path)
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(
-        crop_series,
-        "crop_registered_series",
-        lambda *args, **kwargs: crop_series.CropResult(
-            status="skipped", warning="no unique ROI"
-        ),
-    )
-
-    result = crop_series.copy_structures_and_crop(
-        str(tmp_path),
-        "patient",
-        "plan",
-        object(),
-        series_uid=series_uid,
-        base_series_uid="4.5.6",
-    )
-
-    assert result.status == "skipped"
-    assert rtstruct_path.read_bytes() == b"copied"
-
-
-def test_copy_and_crop_in_plane_skip_keeps_structures_and_full_image_fov(
-    tmp_path: Path, monkeypatch
-):
-    series_uid, images = _write_image_series(tmp_path)
+    daily_directory = tmp_path / "daily"
+    daily_directory.mkdir()
+    series_uid, images = _write_image_series(daily_directory, **image_options)
     rtstruct_path = _write_rtstruct(
-        tmp_path / f"RS_{series_uid}.dcm",
-        series_uid=series_uid,
-        image_records=images,
-        rois=[
-            (
-                "PTV+2cm_Ph",
-                [_contour(3, offset=(-100, 0, 0)), _contour(5, offset=(-100, 0, 0))],
-            )
+        daily_directory / "RS.dcm",
+        series_uid=series_uid, image_records=images,
+        rois=[("DailyPlaceholder", [])],
+    )
+    reg_path = _write_reg(
+        daily_directory / "REG.dcm", series_uid=series_uid, image_records=images
+    )
+    return rtstruct_path, reg_path, base_path, series_uid, base_series_uid
+
+
+def _copy_and_crop(rtstruct_path, series_uid, base_series_uid, transform, **options):
+    return crop_series.copy_structures_and_crop(
+        str(rtstruct_path.parent), "patient", "plan_1a", transform,
+        series_uid=series_uid, base_series_uid=base_series_uid,
+        progress_callback=lambda *_: None, **options,
+    )
+
+
+def test_copy_and_crop_transforms_ring_then_stages_crop_then_copies_retained_contours(
+    tmp_path: Path, monkeypatch
+):
+    # Rotation sends the third bowel contour beyond the retained daily slices,
+    # even though its source plane lies within the ring's source extent.
+    rtstruct_path, reg_path, base_path, series_uid, base_series_uid = _registered_copy_case(
+        tmp_path, monkeypatch,
+        [
+            ("Bowel", [
+                _contour(5),
+                _contour(6, offset=(8.5 * math.sqrt(2) - 6, 0, 0)),
+                _contour(6, offset=(7, 0, 0)),
+                _contour(9),
+            ]),
+            ("PTV+2cm_Ph", [_contour(4), _contour(7)]),
+            ("PTV_1a", [_contour(5)]),
+            ("SacralPlexus", [_contour(6, offset=(7, 0, 0))]),
         ],
+        count=16, reverse_instances=True,
     )
-    image_hashes = {path: _sha256(path) for path, _, _ in images}
+    transform = sitk.Euler3DTransform()
+    transform.SetRotation(0, math.pi / 4, 0)
+    base_hash = _sha256(base_path)
+    events = []
+    real_transform = copy_structures.transform_contour_points
+    real_stage = crop_series._stage_cropped_slices
 
-    def fake_copy(*args, **kwargs):
-        dataset = pydicom.dcmread(rtstruct_path)
-        dataset.StructureSetLabel = "COPIED"
-        pydicom.dcmwrite(rtstruct_path, dataset, write_like_original=False)
-        return str(rtstruct_path)
+    def track_transform(transform, data):
+        center = np.asarray(data, dtype=float).reshape(-1, 3).mean(axis=0)
+        events.append((float(center[0]), float(center[2])))
+        return real_transform(transform, data)
 
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
+    def track_stage(*args, **kwargs):
+        events.append("crop")
+        return real_stage(*args, **kwargs)
 
-    result = crop_series.copy_structures_and_crop(
-        str(tmp_path),
-        "patient",
-        "plan",
-        object(),
-        series_uid=series_uid,
-        base_series_uid="4.5.6",
+    # Compare the retained contours and slice bindings against full propagation.
+    comparison = tmp_path / "full_copy"
+    comparison.mkdir()
+    for source in rtstruct_path.parent.glob("*.dcm"):
+        (comparison / source.name).write_bytes(source.read_bytes())
+    full_copy_path = copy_structures.copy_structures(
+        str(comparison), "patient", "plan_1a", transform,
+        series_uid=series_uid, base_series_uid=base_series_uid,
+        progress_callback=lambda *_: None, propagate_ptvs=True,
     )
+    full_crop = crop_registered_series(str(comparison), series_uid, full_copy_path)
+    assert full_crop.status == "cropped"
 
-    assert result.status == "skipped"
-    assert result.warning_code == "insufficient_in_plane_crop_margin"
-    assert pydicom.dcmread(rtstruct_path).StructureSetLabel == "COPIED"
-    assert {path: _sha256(path) for path, _, _ in images} == image_hashes
-
-
-def test_copy_and_crop_uncroppable_mr_coverage_warning_keeps_copied_structures(
-    tmp_path: Path, monkeypatch
-):
-    series_uid, images = _write_image_series(
-        tmp_path,
-        series_description="t2_tse_tra",
-    )
-    rtstruct_path = _write_rtstruct(
-        tmp_path / f"RS_{series_uid}.dcm",
-        series_uid=series_uid,
-        image_records=images,
-        rois=[("PTV+2cm_Ph", [_contour(-2), _contour(6)])],
-    )
-    image_hashes = {path: _sha256(path) for path, _, _ in images}
-
-    def fake_copy(*args, **kwargs):
-        dataset = pydicom.dcmread(rtstruct_path)
-        dataset.StructureSetLabel = "COPIED"
-        pydicom.dcmwrite(rtstruct_path, dataset, write_like_original=False)
-        return str(rtstruct_path)
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-
-    result = crop_series.copy_structures_and_crop(
-        str(tmp_path),
-        "patient",
-        "plan",
-        object(),
-        series_uid=series_uid,
-        base_series_uid="4.5.6",
-    )
-
-    assert result.status == "skipped"
-    assert result.warning_code == "insufficient_longitudinal_coverage"
-    assert pydicom.dcmread(rtstruct_path).StructureSetLabel == "COPIED"
-    assert {path: _sha256(path) for path, _, _ in images} == image_hashes
-
-
-def test_copy_and_crop_success_keeps_cropped_rtstruct(tmp_path: Path, monkeypatch):
-    series_uid = "1.2.3"
-    rtstruct_path = tmp_path / f"RS_{series_uid}.dcm"
-    rtstruct_path.write_bytes(b"original")
-
-    def fake_copy(*args, **kwargs):
-        rtstruct_path.write_bytes(b"copied")
-        return str(rtstruct_path)
-
-    def fake_crop(*args, **kwargs):
-        rtstruct_path.write_bytes(b"cropped")
-        return crop_series.CropResult(
-            status="cropped",
-            roi_name="PTV+2cm_Ph",
-            retained_count=5,
-            deleted_count=5,
-            original_rows=256,
-            original_columns=256,
-            cropped_rows=64,
-            cropped_columns=64,
-        )
-
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
-    monkeypatch.setattr(crop_series, "crop_registered_series", fake_crop)
-
-    result = crop_series.copy_structures_and_crop(
-        str(tmp_path),
-        "patient",
-        "plan",
-        object(),
-        series_uid=series_uid,
-        base_series_uid="4.5.6",
+    monkeypatch.setattr(copy_structures, "transform_contour_points", track_transform)
+    monkeypatch.setattr(crop_series, "_stage_cropped_slices", track_stage)
+    result = _copy_and_crop(
+        rtstruct_path, series_uid, base_series_uid, transform, propagate_ptvs=True
     )
 
     assert result.status == "cropped"
-    assert rtstruct_path.read_bytes() == b"cropped"
+    assert result.retained_count == full_crop.retained_count == 9
+    assert result.deleted_count == 7
+    assert events[:4] == [(0.0, 4.0), (0.0, 7.0), "crop", (0.0, 5.0)]
+    assert len(events) == 6
+    assert events[4][0] == pytest.approx(8.5 * math.sqrt(2) - 6)
+    assert events[4][1] == 6
+    assert events[5] == (0.0, 5.0)
+    assert _sha256(base_path) == base_hash
+
+    def contour_geometry(directory, path, derived_uid):
+        image_positions = {}
+        for image_path in _series_files(directory, derived_uid):
+            image = pydicom.dcmread(image_path, stop_before_pixels=True)
+            assert image.SOPInstanceUID == image.file_meta.MediaStorageSOPInstanceUID
+            image_positions[image.SOPInstanceUID] = tuple(image.ImagePositionPatient)
+        rtstruct = pydicom.dcmread(path)
+        series_ref = (
+            rtstruct.ReferencedFrameOfReferenceSequence[0].RTReferencedStudySequence[0]
+            .RTReferencedSeriesSequence[0]
+        )
+        assert series_ref.SeriesInstanceUID == derived_uid
+        assert {ref.ReferencedSOPInstanceUID for ref in series_ref.ContourImageSequence} == (
+            image_positions.keys()
+        )
+        return [
+            (
+                item.ReferencedROINumber,
+                [
+                    (list(contour.ContourData), image_positions[
+                        contour.ContourImageSequence[0].ReferencedSOPInstanceUID
+                    ])
+                    for contour in item.ContourSequence
+                ],
+            )
+            for item in rtstruct.ROIContourSequence
+        ]
+
+    assert contour_geometry(
+        rtstruct_path.parent, rtstruct_path, result.derived_series_uid
+    ) == contour_geometry(comparison, full_copy_path, full_crop.derived_series_uid)
+    output = pydicom.dcmread(rtstruct_path)
+    assert [roi.ROIName for roi in output.StructureSetROISequence] == [
+        "Bowel", "PTV+2cm_Ph", "PTV_1a", "SacralPlexus"
+    ]
+    assert len(output.ROIContourSequence[-1].ContourSequence) == 0
+    assert pydicom.dcmread(reg_path).ReferencedSeriesSequence[0].SeriesInstanceUID == (
+        result.derived_series_uid
+    )
 
 
-@pytest.mark.parametrize("failure_kind", ["write", "staging", "replacement"])
-def test_copy_and_crop_crop_transaction_failure_restores_pre_copy_snapshot(
+@pytest.mark.parametrize(
+    ("options", "ring_contours", "warning_code"),
+    [
+        ({}, [_contour(3, offset=(-100, 0, 0)), _contour(5, offset=(-100, 0, 0))],
+         "insufficient_in_plane_crop_margin"),
+        ({"series_description": "t2_tse_tra"}, [_contour(-2), _contour(6)],
+         "insufficient_longitudinal_coverage"),
+    ],
+)
+def test_copy_and_crop_skip_propagates_to_original_series(
+    tmp_path: Path, monkeypatch, options, ring_contours, warning_code
+):
+    rtstruct_path, reg_path, _, series_uid, base_series_uid = _registered_copy_case(
+        tmp_path, monkeypatch,
+        [
+            ("PTV+2cm_Ph", ring_contours),
+            ("Bladder", [_contour(4)]),
+            ("PTV_1a", [_contour(4)]),
+        ],
+        **options,
+    )
+    before = _snapshot(rtstruct_path.parent)
+    result = _copy_and_crop(rtstruct_path, series_uid, base_series_uid, sitk.Euler3DTransform())
+
+    assert result.status == "skipped"
+    assert result.warning_code == warning_code
+    assert [roi.ROIName for roi in pydicom.dcmread(rtstruct_path).StructureSetROISequence] == [
+        "PTV+2cm_Ph", "Bladder"
+    ]
+    assert _snapshot(rtstruct_path.parent) == {
+        **before, rtstruct_path.name: _sha256(rtstruct_path),
+    }
+    assert pydicom.dcmread(reg_path).ReferencedSeriesSequence[0].SeriesInstanceUID == series_uid
+
+
+@pytest.mark.parametrize("failure_kind", ["geometry", "copy", "write", "staging", "replacement"])
+def test_copy_and_crop_failure_preserves_original_images_and_references(
     tmp_path: Path, monkeypatch, failure_kind: str
 ):
-    series_uid, images = _write_image_series(tmp_path)
-    rtstruct_path = _write_rtstruct(
-        tmp_path / f"RS_{series_uid}.dcm",
-        series_uid=series_uid,
-        image_records=images,
-        rois=[("PTV+2cm_Ph", [_contour(3), _contour(5)])],
+    options = {"rows": 192} if failure_kind == "geometry" else {}
+    rtstruct_path, _, _, series_uid, base_series_uid = _registered_copy_case(
+        tmp_path, monkeypatch,
+        [("PTV+2cm_Ph", [_contour(3), _contour(5)]), ("Bladder", [_contour(4)])],
+        **options,
     )
-    before = _snapshot(tmp_path)
-    real_dcmwrite = crop_series.pydicom.dcmwrite
-    real_replace = crop_series.os.replace
+    directory = rtstruct_path.parent
+    before = _snapshot(directory)
 
-    def fake_copy(*args, **kwargs):
-        dataset = pydicom.dcmread(rtstruct_path)
-        dataset.StructureSetLabel = "COPIED"
-        real_dcmwrite(rtstruct_path, dataset, write_like_original=False)
+    if failure_kind == "copy":
+        real_transform = copy_structures.transform_contour_points
 
-        if failure_kind == "write":
-            def fail_staged_write(path, *write_args, **write_kwargs):
-                if ".crop_staging_" in str(path):
-                    raise OSError("simulated staged write failure")
-                return real_dcmwrite(path, *write_args, **write_kwargs)
+        def fail_copy(transform, data):
+            if float(data[2]) == 4:
+                assert list(directory.glob(".crop_staging_*/image_*.tmp"))
+                assert _snapshot(directory) == before
+                raise OSError("simulated propagation failure")
+            return real_transform(transform, data)
 
-            monkeypatch.setattr(crop_series.pydicom, "dcmwrite", fail_staged_write)
-        elif failure_kind == "staging":
-            def fail_slice_staging(*stage_args, **stage_kwargs):
-                raise OSError("simulated slice staging failure")
+        monkeypatch.setattr(copy_structures, "transform_contour_points", fail_copy)
+    elif failure_kind == "write":
+        real_dcmwrite = crop_series.pydicom.dcmwrite
 
-            monkeypatch.setattr(
-                crop_series, "_stage_cropped_slices", fail_slice_staging
-            )
-        else:
-            failed_once = False
+        def fail_staged_write(path, dataset, *args, **kwargs):
+            if dataset.Modality == "RTSTRUCT":
+                raise OSError("simulated staged RTSTRUCT write failure")
+            return real_dcmwrite(path, dataset, *args, **kwargs)
 
-            def fail_image_replace(source, destination):
-                nonlocal failed_once
-                if (
-                    not failed_once
-                    and ".crop_staging_" in str(source)
-                    and Path(destination).name.startswith("MR_")
-                ):
-                    failed_once = True
-                    raise OSError("simulated replacement failure")
-                return real_replace(source, destination)
+        monkeypatch.setattr(crop_series.pydicom, "dcmwrite", fail_staged_write)
+    elif failure_kind == "staging":
+        def fail_slice_staging(*args, **kwargs):
+            raise OSError("simulated slice staging failure")
 
-            monkeypatch.setattr(crop_series.os, "replace", fail_image_replace)
-        return str(rtstruct_path)
+        monkeypatch.setattr(crop_series, "_stage_cropped_slices", fail_slice_staging)
+    elif failure_kind == "replacement":
+        real_replace = crop_series.os.replace
 
-    monkeypatch.setattr(crop_series, "copy_structures", fake_copy)
+        def fail_image_replace(source, destination):
+            if ".crop_staging_" in str(source) and Path(destination).name.startswith("MR_"):
+                raise OSError("simulated replacement failure")
+            return real_replace(source, destination)
 
-    with pytest.raises(RuntimeError, match="simulated"):
-        crop_series.copy_structures_and_crop(
-            str(tmp_path),
-            "patient",
-            "plan",
-            object(),
-            series_uid=series_uid,
-            base_series_uid="4.5.6",
-        )
+        monkeypatch.setattr(crop_series.os, "replace", fail_image_replace)
 
-    assert _snapshot(tmp_path) == before
+    match = "must both exceed" if failure_kind == "geometry" else "simulated"
+    with pytest.raises(RuntimeError, match=match):
+        _copy_and_crop(rtstruct_path, series_uid, base_series_uid, sitk.Euler3DTransform())
+
+    assert _snapshot(directory) == before
+    assert set(path.name for path in directory.iterdir()) == before.keys()
