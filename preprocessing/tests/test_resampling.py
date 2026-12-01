@@ -5,7 +5,7 @@ from pydicom.uid import generate_uid
 from artemis_preprocessing.imaging.resampling import resample_ct
 
 
-def test_resample_ct_reports_input_and_written_file_counts(tmp_path, capsys):
+def test_resample_ct_reports_file_counts_and_series_descriptions(tmp_path, capsys):
     input_folder = tmp_path / "imaging"
     input_folder.mkdir()
     study_uid = generate_uid()
@@ -17,6 +17,7 @@ def test_resample_ct_reports_input_and_written_file_counts(tmp_path, capsys):
         image = sitk.Image([4, 4], sitk.sitkInt16)
         image.SetSpacing((1.5, 1.5))
         image.SetMetaData("0008|0060", "CT")
+        image.SetMetaData("0008|103e", "Synthetic sCT")
         image.SetMetaData("0018|0050", "3")
         image.SetMetaData("0020|000d", study_uid)
         image.SetMetaData("0020|000e", series_uid)
@@ -29,7 +30,13 @@ def test_resample_ct_reports_input_and_written_file_counts(tmp_path, capsys):
 
     output_files = list(input_folder.glob("CT_Resampled_Slice_*.dcm"))
     assert len(output_files) == 4
-    assert all(pydicom.dcmread(path, stop_before_pixels=True).Modality == "CT" for path in output_files)
+    for path in output_files:
+        header = pydicom.dcmread(path, stop_before_pixels=True)
+        assert header.Modality == "CT"
+        assert header.SeriesDescription == "Synthetic sCT Resampled"
     console = capsys.readouterr().out
-    assert "sCT before resampling: 2 DICOM files\n" in console
-    assert "sCT after resampling: 4 DICOM files written\n" in console
+    assert "sCT before resampling: 2 DICOM files | Series description: 'Synthetic sCT'\n" in console
+    assert (
+        "sCT after resampling: 4 DICOM files written | Series description: 'Synthetic sCT Resampled'\n"
+        in console
+    )

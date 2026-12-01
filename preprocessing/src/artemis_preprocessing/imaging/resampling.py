@@ -64,11 +64,11 @@ def load_dicom_series(folder_path: str) -> sitk.Image:
     """
     Load a DICOM series in one shot using SimpleITK’s GDCM helper.
     """
-    image, _ = _load_dicom_series_with_file_count(folder_path)
+    image, _ = _load_dicom_series_with_files(folder_path)
     return image
 
 
-def _load_dicom_series_with_file_count(folder_path: str) -> tuple[sitk.Image, int]:
+def _load_dicom_series_with_files(folder_path: str) -> tuple[sitk.Image, tuple[str, ...]]:
     reader = sitk.ImageSeriesReader()
     # get all series IDs in the folder
     series_IDs = reader.GetGDCMSeriesIDs(folder_path)
@@ -87,7 +87,7 @@ def _load_dicom_series_with_file_count(folder_path: str) -> tuple[sitk.Image, in
 
     # This Execute() call is entirely in C++ and multi‑threaded under the hood
     image = reader.Execute()
-    return image, len(file_names)
+    return image, file_names
 
 
 def _sanitize_folder_component(value: str) -> str:
@@ -218,10 +218,17 @@ def resample_ct(current_folder):
 
     # Step 3: Load the original CT from the moved folder
     print(f"{get_datetime()} Reading the original sCT")
-    original_CT, input_file_count = _load_dicom_series_with_file_count(moved_original_CT_folder)
+    original_CT, input_files = _load_dicom_series_with_files(moved_original_CT_folder)
+    input_header = pydicom.dcmread(
+        input_files[0], stop_before_pixels=True, specific_tags=["SeriesDescription"]
+    )
+    input_description = input_header.get("SeriesDescription") or "(missing)"
 
     # Step 4: Resample to a user-defined resolution
-    print(f"{get_datetime()} sCT before resampling: {input_file_count} DICOM files")
+    print(
+        f"{get_datetime()} sCT before resampling: {len(input_files)} DICOM files"
+        f" | Series description: {input_description!r}"
+    )
     print(f"{get_datetime()} Resampling to the 1.5x1.5x1.5 mm resolution")
     new_spacing = [1.5, 1.5, 1.5]  # in mm
     resampled_CT = resample_image_to_resolution(
@@ -232,8 +239,13 @@ def resample_ct(current_folder):
 
     # Step 5: Write the resampled CT to the subfolder
     print(f"{get_datetime()} Saving the resampled sCT")
-    save_resampled_ct_as_dicom(resampled_CT, moved_original_CT_folder, current_folder)
-    print(f"{get_datetime()} sCT after resampling: {resampled_CT.GetDepth()} DICOM files written")
+    output_description = save_resampled_ct_as_dicom(
+        resampled_CT, moved_original_CT_folder, current_folder
+    )
+    print(
+        f"{get_datetime()} sCT after resampling: {resampled_CT.GetDepth()} DICOM files written"
+        f" | Series description: {output_description!r}"
+    )
 
     # Step 6: Delete the original CT to avoid problems
     print(f"{get_datetime()} Deleting the original CT")
@@ -585,7 +597,8 @@ def save_resampled_ct_as_dicom(
     series_description_suffix: str = " Resampled",
     use_threads: bool = True,
     max_workers: int | None = None,
-) -> None:
+) -> str:
+    """Write the CT slices and return their DICOM Series Description."""
     src_ds = _read_source_header(input_folder, source_prefix=source_prefix)
 
     new_series_uid = generate_uid()
@@ -605,6 +618,7 @@ def save_resampled_ct_as_dicom(
         use_threads=use_threads,
         max_workers=max_workers,
     )
+    return dict(tags).get("0008|103e") or "(missing)"
 
 
 def save_resampled_mr_as_dicom(
