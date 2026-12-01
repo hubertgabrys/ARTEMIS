@@ -134,12 +134,13 @@ and correct, missing, or incorrect named material overrides.
 
 ## Accela QA and plan adaptation
 
-Choose `Accela1008` under **Treatment Machine** to send a calculated plan to
-DoseCHECK or perform water PSQA through DoseCHECK. Calculate and save the adapted
-plan in Eclipse and reopen ARTEMIS with that plan active before exporting. ARTEMIS
-checks the treatment beams against the selected QA workflow. The exporter also
-requires the saved Eclipse plan ID to match the RT Plan Label in the DICOM
-database.
+Choose `Accela1008` under **Treatment Machine** to enable both **Send to SciMoCa**
+and **Send to DoseCHECK**. For water recalculation, choose **sCT QA (Eclipse)**
+or **sCT QA (DoseCHECK)**. Calculate and save the adapted plan in Eclipse and
+reopen ARTEMIS with that plan active before exporting. ARTEMIS checks the
+treatment beams against the selected machine and QA workflow. The DoseCHECK
+exporter also requires the saved Eclipse plan ID to match the RT Plan Label in
+the DICOM database.
 
 Configure `DoseCheckExecutablePath`, `DoseCheckWorkingDirectory`,
 `DoseCheckPsqaExecutablePath`, and `DoseCheckPsqaWorkingDirectory` in the local
@@ -161,8 +162,8 @@ SciMoCa, standard DoseCHECK, and DoseCHECK water PSQA use the same
 update or roll back the three exporters together, including the paths used by
 standalone Eclipse scripts. Validate permissions and lock handoff in separate
 Citrix sessions on one host and across hosts before clinical deployment. Use
-commissioned test cases to verify both DoseCHECK results and exercise the
-existing Edge and TrueBeam QA actions.
+commissioned test cases to verify all four Accela QA actions, including both
+DoseCHECK results, and exercise the existing Edge and TrueBeam QA actions.
 
 ## MLC opening metrics in plan comparison
 

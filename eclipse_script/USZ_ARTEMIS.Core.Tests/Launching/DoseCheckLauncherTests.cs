@@ -20,13 +20,15 @@ public sealed class DoseCheckLauncherTests : IDisposable
 
     [Theory]
     [InlineData("Accela1008", "Accela1008", true)]
+    [InlineData("Accela1008", "Accela1008", false)]
     [InlineData("Accela1008", "accela1008", true)]
     [InlineData("Edge2018", "Edge2018", false)]
     [InlineData("TrueBeam3232", "TrueBeam3232", false)]
     [InlineData("Edge2018", "TrueBeam3232", false)]
-    public void Routes_supported_machines(string selection, string beamMachine, bool useDoseCheck)
+    public void Allows_supported_plan_machines_for_the_requested_action(
+        string selection, string beamMachine, bool requireAccela)
     {
-        Assert.Equal(useDoseCheck, DoseCheckLauncher.UseDoseCheck(selection, new[] { beamMachine, beamMachine }));
+        DoseCheckLauncher.ValidateQaMachine(selection, new[] { beamMachine, beamMachine }, requireAccela);
     }
 
     [Theory]
@@ -37,16 +39,29 @@ public sealed class DoseCheckLauncherTests : IDisposable
     [InlineData("", "Accela1008")]
     public void Rejects_an_unsupported_or_mismatched_plan(string selection, string beamMachine)
     {
-        Assert.Throws<InvalidOperationException>(() => DoseCheckLauncher.UseDoseCheck(selection, new[] { beamMachine }));
+        Assert.Throws<InvalidOperationException>(() =>
+            DoseCheckLauncher.ValidateQaMachine(selection, new[] { beamMachine }, requireAccela: false));
+    }
+
+    [Theory]
+    [InlineData("Edge2018")]
+    [InlineData("TrueBeam3232")]
+    public void Rejects_dosecheck_for_other_supported_machines(string machine)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            DoseCheckLauncher.ValidateQaMachine(machine, new[] { machine }, requireAccela: true));
+        Assert.Contains("DoseCHECK requires an Accela1008 plan", error.Message);
     }
 
     [Fact]
     public void Rejects_mixed_machines_and_plans_without_treatment_beams()
     {
         Assert.Throws<InvalidOperationException>(() =>
-            DoseCheckLauncher.UseDoseCheck("Accela1008", new[] { "Accela1008", "Edge2018" }));
+            DoseCheckLauncher.ValidateQaMachine(
+                "Accela1008", new[] { "Accela1008", "Edge2018" }, requireAccela: true));
         Assert.Throws<InvalidOperationException>(() =>
-            DoseCheckLauncher.UseDoseCheck("Accela1008", Enumerable.Empty<string>()));
+            DoseCheckLauncher.ValidateQaMachine(
+                "Accela1008", Enumerable.Empty<string>(), requireAccela: true));
     }
 
     [Theory]

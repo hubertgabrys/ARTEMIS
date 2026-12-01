@@ -339,30 +339,25 @@ namespace USZ_ARTEMIS
 
         private void CbMachine_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            UpdateQaSendLabel();
+            UpdateQaActions();
         }
 
-        private void UpdateQaSendLabel()
+        private void UpdateQaActions()
         {
             // SelectionChanged can fire before the QA buttons are created by XAML.
-            if (btnSendPlan != null)
-                btnSendPlan.Content = DoseCheckLauncher.IsAccelaMachine(GetSelectedMachineId())
-                    ? "Send to DoseCHECK"
-                    : "Send to SciMoCa";
+            if (btnDoseCheckWaterQa == null)
+                return;
+
+            bool isAccela = DoseCheckLauncher.IsAccelaMachine(GetSelectedMachineId());
+            btnSendDoseCheck.Visibility = isAccela ? Visibility.Visible : Visibility.Collapsed;
+            btnDoseCheckWaterQa.Visibility = btnSendDoseCheck.Visibility;
+            btnEclipseWaterQa.Content = isAccela ? "sCT QA (Eclipse)" : "Perform PSQA (water recalculation)";
         }
 
-        private async void BtnPerformQA_Click(object sender, RoutedEventArgs e)
+        private void BtnEclipseWaterQa_Click(object sender, RoutedEventArgs e)
         {
-            if (!TryGetQaPlan(out PlanSetup plan, out bool useDoseCheck))
-                return;
-
-            if (useDoseCheck)
-            {
-                await RunDoseCheckAsync(plan, waterPsqa: true);
-                return;
-            }
-
-            PerformEclipseWaterQa();
+            if (TryGetQaPlan(out _))
+                PerformEclipseWaterQa();
         }
 
         private void PerformEclipseWaterQa()
@@ -384,16 +379,10 @@ namespace USZ_ARTEMIS
             SyntheticCT.CreatePDF(context, GetSelectedPlan(), qaPlanWater);
         }
 
-        private async void BtnSendPlan_Click(object sender, RoutedEventArgs e)
+        private void BtnSendSciMoCa_Click(object sender, RoutedEventArgs e)
         {
-            if (!TryGetQaPlan(out PlanSetup plan, out bool useDoseCheck))
+            if (!TryGetQaPlan(out PlanSetup plan))
                 return;
-
-            if (useDoseCheck)
-            {
-                await RunDoseCheckAsync(plan, waterPsqa: false);
-                return;
-            }
 
             try
             {
@@ -408,18 +397,29 @@ namespace USZ_ARTEMIS
             }
         }
 
-        private bool TryGetQaPlan(out PlanSetup plan, out bool useDoseCheck)
+        private async void BtnSendDoseCheck_Click(object sender, RoutedEventArgs e)
+        {
+            if (TryGetQaPlan(out PlanSetup plan, requireAccela: true))
+                await RunDoseCheckAsync(plan, waterPsqa: false);
+        }
+
+        private async void BtnDoseCheckWaterQa_Click(object sender, RoutedEventArgs e)
+        {
+            if (TryGetQaPlan(out PlanSetup plan, requireAccela: true))
+                await RunDoseCheckAsync(plan, waterPsqa: true);
+        }
+
+        private bool TryGetQaPlan(out PlanSetup plan, bool requireAccela = false)
         {
             plan = GetSelectedPlan();
-            useDoseCheck = false;
             try
             {
                 if (plan == null || context.Patient == null)
                     throw new InvalidOperationException("Open the treatment plan in Eclipse before running QA.");
 
-                useDoseCheck = DoseCheckLauncher.UseDoseCheck(GetSelectedMachineId(), plan.Beams
+                DoseCheckLauncher.ValidateQaMachine(GetSelectedMachineId(), plan.Beams
                     .Where(beam => !beam.IsSetupField)
-                    .Select(beam => beam.TreatmentUnit?.Id));
+                    .Select(beam => beam.TreatmentUnit?.Id), requireAccela);
                 return true;
             }
             catch (Exception ex)
@@ -434,8 +434,7 @@ namespace USZ_ARTEMIS
             string title = waterPsqa ? "DoseCHECK water PSQA" : "Send to DoseCHECK";
             string executable = waterPsqa ? AppPaths.DoseCheckPsqaExecutablePath : AppPaths.DoseCheckExecutablePath;
             string workingDirectory = waterPsqa ? AppPaths.DoseCheckPsqaWorkingDirectory : AppPaths.DoseCheckWorkingDirectory;
-            btnSendPlan.IsEnabled = false;
-            btnPerformQA.IsEnabled = false;
+            qaWorkflowActions.IsEnabled = false;
             try
             {
                 if (!string.IsNullOrWhiteSpace(AppPaths.ConfigurationLoadError))
@@ -462,8 +461,7 @@ namespace USZ_ARTEMIS
             }
             finally
             {
-                btnSendPlan.IsEnabled = true;
-                btnPerformQA.IsEnabled = true;
+                qaWorkflowActions.IsEnabled = true;
             }
         }
 

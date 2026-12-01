@@ -186,35 +186,35 @@
                 </Grid>
             </GroupBox>
 
-            <!-- QA (buttons only now) -->
+            <!-- QA -->
             <GroupBox Header="QA" Grid.Row="3">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
+                <StackPanel>
                     <Button x:Name="btnComparePlans"
-                            Grid.Row="0"
                             Content="Compare to original plan"
-                            Click="BtnComparePlans_Click"
-                            Margin="0,0,0,8"/>
+                            Click="BtnComparePlans_Click"/>
 
-                    <Button x:Name="btnSendPlan"
-                            Grid.Row="1"
-                            Content="Send to SciMoCa"
-                            Click="BtnSendPlan_Click"
-                            Margin="0,0,0,8"/>
-
-                    <Button x:Name="btnPerformQA"
-                            Grid.Row="2"
-                            Content="Perform PSQA (water recalculation)"
-                            Click="BtnPerformQA_Click"
-                            Margin="0,0,0,8"/>
-                </Grid>
+                    <StackPanel x:Name="qaWorkflowActions">
+                        <UniformGrid Rows="1">
+                            <Button Content="Send to SciMoCa"
+                                    Click="BtnSendSciMoCa_Click"/>
+                            <Button x:Name="btnSendDoseCheck"
+                                    Content="Send to DoseCHECK"
+                                    Click="BtnSendDoseCheck_Click"
+                                    Margin="8,0,0,8"
+                                    Visibility="Collapsed"/>
+                        </UniformGrid>
+                        <UniformGrid Rows="1">
+                            <Button x:Name="btnEclipseWaterQa"
+                                    Content="Perform PSQA (water recalculation)"
+                                    Click="BtnEclipseWaterQa_Click"/>
+                            <Button x:Name="btnDoseCheckWaterQa"
+                                    Content="sCT QA (DoseCHECK)"
+                                    Click="BtnDoseCheckWaterQa_Click"
+                                    Margin="8,0,0,8"
+                                    Visibility="Collapsed"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </StackPanel>
             </GroupBox>
         </Grid>
 

@@ -15,29 +15,32 @@ namespace USZ_ARTEMIS.Tools
             return string.Equals(machineId, AccelaMachineId, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool IsSciMoCaMachine(string machineId)
+        private static bool IsSupportedMachine(string machineId)
         {
-            return string.Equals(machineId, "Edge2018", StringComparison.OrdinalIgnoreCase)
+            return IsAccelaMachine(machineId)
+                || string.Equals(machineId, "Edge2018", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(machineId, "TrueBeam3232", StringComparison.OrdinalIgnoreCase);
         }
 
-        internal static bool UseDoseCheck(string machineSelection, IEnumerable<string> treatmentMachineIds)
+        internal static void ValidateQaMachine(
+            string machineSelection, IEnumerable<string> treatmentMachineIds, bool requireAccela)
         {
-            if (!IsAccelaMachine(machineSelection) && !IsSciMoCaMachine(machineSelection))
+            if (!IsSupportedMachine(machineSelection))
                 throw new InvalidOperationException("Select a treatment machine before running QA.");
 
             var machines = treatmentMachineIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (machines.Count != 1 || (!IsAccelaMachine(machines[0]) && !IsSciMoCaMachine(machines[0])))
+            if (machines.Count != 1 || !IsSupportedMachine(machines[0]))
                 throw new InvalidOperationException(
                     "The open plan must have treatment beams for a single supported machine before running QA.");
 
-            bool useDoseCheck = IsAccelaMachine(machineSelection);
-            if (useDoseCheck != IsAccelaMachine(machines[0]))
+            bool isAccelaSelection = IsAccelaMachine(machineSelection);
+            if (isAccelaSelection != IsAccelaMachine(machines[0]))
                 throw new InvalidOperationException(
                     $"The open plan uses {machines[0]} and the selected machine is {machineSelection}. " +
                     "Select the plan's treatment machine or open the intended plan in Eclipse.");
 
-            return useDoseCheck;
+            if (requireAccela && !isAccelaSelection)
+                throw new InvalidOperationException("DoseCHECK requires an Accela1008 plan and treatment machine selection.");
         }
 
         internal static ProcessStartInfo CreateStartInfo(
