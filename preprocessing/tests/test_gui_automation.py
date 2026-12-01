@@ -24,6 +24,8 @@ def workflow(monkeypatch, tmp_path):
     except tk.TclError as exc:
         pytest.skip(f"Tk is unavailable: {exc}")
     root.withdraw()
+    startup_sizes = []
+    monkeypatch.setattr(root, "geometry", startup_sizes.append)
     workers = []
     timers = {}
     base_plan_requests = []
@@ -108,6 +110,8 @@ def workflow(monkeypatch, tmp_path):
         settings = sections["Settings"].winfo_children()
         button, status = sections["Full automation"].winfo_children()
         yield SimpleNamespace(
+            startup_sizes=startup_sizes,
+            requested_size=(root.winfo_reqwidth(), root.winfo_reqheight()),
             sections=sections,
             settings=settings,
             button=button,
@@ -122,6 +126,11 @@ def workflow(monkeypatch, tmp_path):
         )
     finally:
         root.destroy()
+
+
+def test_startup_window_is_larger_than_requested_layout(workflow):
+    width, height = workflow.requested_size
+    assert workflow.startup_sizes == [f"{width + 48}x{height + 32}"]
 
 
 def test_workflow_sections_and_stop_during_base_plan_fetch(workflow):

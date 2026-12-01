@@ -431,7 +431,6 @@ def main():
 
     root = tk.Tk()
     root.title("ARTEMIS Preprocessing")
-    # root.geometry("1200x900")
 
     if rtplan_label and rtplan_label[-1].isalpha() and rtplan_label[-1].isupper():
         messagebox.showwarning(
@@ -1689,6 +1688,10 @@ def main():
             bp_default_uid = None
             bp_default_modality = None
 
+    root.update_idletasks()
+    width = root.winfo_reqwidth() + 48
+    height = root.winfo_reqheight() + 32
+    root.geometry(f"{width}x{height}")
     root.mainloop()
 
 if __name__ == '__main__':
