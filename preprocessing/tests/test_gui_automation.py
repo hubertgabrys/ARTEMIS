@@ -226,6 +226,12 @@ def test_registration_rejection_stops_automation(workflow, monkeypatch):
 
 def test_stopped_registration_keeps_its_propagation_setting(workflow, monkeypatch):
     propagation = []
+    copy_caption = next(
+        widget for widget in descendants(workflow.sections["Manual workflow"])
+        if isinstance(widget, tk.Label) and widget.cget("text") == "Structure copy"
+    )
+    copy_status = next(widget for widget in copy_caption.master.winfo_children() if widget != copy_caption)
+    assert copy_status.cget("text") == ""
 
     def copy_structures(*_, propagate_ptvs, **__):
         propagation.append(propagate_ptvs)
@@ -243,9 +249,11 @@ def test_stopped_registration_keeps_its_propagation_setting(workflow, monkeypatc
     workflow.button.invoke()
     workflow.settings[1].invoke()
     workflow.workers.pop(0)()  # registration
+    assert copy_status.cget("text") == "\u23F3"
     workflow.workers.pop(0)()  # copy
     workflow.run_timer(100)
 
+    assert copy_status.cget("text") == "\u2705"
     assert propagation == [True]
     assert workflow.status.cget("text") == "Stopped"
     assert all(delay != 5000 for delay, _ in workflow.timers.values())

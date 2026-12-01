@@ -1140,6 +1140,7 @@ def main():
 
         nonlocal last_rigid_transform, last_fixed_uid, last_moving_uid
         register_status.config(text="\u23F3", fg="orange")
+        copy_status.config(text="")
         root.update_idletasks()
         automation_triggered = triggered_by_automation and automation_state["active"]
         registration_was_successful = False
@@ -1400,8 +1401,11 @@ def main():
     btn_register.grid(row=0, column=0, sticky="w")
     register_status.grid(row=0, column=1, sticky="w", padx=(0, 8))
 
-    copy_status = tk.Label(registration_actions, text="", font=("Helvetica", 14))
-    copy_status.grid(row=1, column=1, sticky="w")
+    copy_status_row = tk.Frame(registration_actions)
+    copy_status_row.grid(row=1, column=0, columnspan=4, sticky="w")
+    tk.Label(copy_status_row, text="Structure copy").pack(side="left")
+    copy_status = tk.Label(copy_status_row, text="", font=("Helvetica", 14))
+    copy_status.pack(side="left")
 
     send_status = tk.Label(registration_actions, text="", font=("Helvetica", 14))
     send_progress = ttk.Progressbar(manual_frame, length=200, mode="determinate")
