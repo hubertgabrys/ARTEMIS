@@ -1692,6 +1692,8 @@ def main():
     width = root.winfo_reqwidth() + 48
     height = root.winfo_reqheight() + 32
     root.geometry(f"{width}x{height}")
+    if sys.platform == "win32":
+        root.state("zoomed")
     root.mainloop()
 
 if __name__ == '__main__':

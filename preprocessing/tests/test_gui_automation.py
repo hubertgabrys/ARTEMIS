@@ -26,6 +26,8 @@ def workflow(monkeypatch, tmp_path):
     root.withdraw()
     startup_sizes = []
     monkeypatch.setattr(root, "geometry", startup_sizes.append)
+    startup_states = []
+    monkeypatch.setattr(root, "state", startup_states.append)
     workers = []
     timers = {}
     base_plan_requests = []
@@ -111,6 +113,7 @@ def workflow(monkeypatch, tmp_path):
         button, status = sections["Full automation"].winfo_children()
         yield SimpleNamespace(
             startup_sizes=startup_sizes,
+            startup_states=startup_states,
             requested_size=(root.winfo_reqwidth(), root.winfo_reqheight()),
             sections=sections,
             settings=settings,
@@ -131,6 +134,10 @@ def workflow(monkeypatch, tmp_path):
 def test_startup_window_is_larger_than_requested_layout(workflow):
     width, height = workflow.requested_size
     assert workflow.startup_sizes == [f"{width + 48}x{height + 32}"]
+
+
+def test_startup_window_is_maximized_on_windows(workflow):
+    assert workflow.startup_states == (["zoomed"] if sys.platform == "win32" else [])
 
 
 def test_workflow_sections_and_stop_during_base_plan_fetch(workflow):
