@@ -156,7 +156,7 @@ def test_registration_actions_have_separate_rows(workflow):
         assert len(register.master.grid_slaves(row=row, column=1)) == 1
 
 
-def test_sent_history_is_taller_and_scrollable(workflow):
+def test_sent_history_uses_about_a_quarter_of_output_height_and_scrolls(workflow):
     tree = workflow.sent_tree
     sent_panel = tree.master
     right_panel = sent_panel.master
@@ -170,7 +170,9 @@ def test_sent_history_is_taller_and_scrollable(workflow):
     root.deiconify()
     root.update()
 
-    assert sent_panel.winfo_height() > console.winfo_height()
+    sent_height = sent_panel.winfo_height()
+    output_height = sent_height + console.winfo_height()
+    assert sent_height / output_height == pytest.approx(0.25, abs=0.02)
     assert 0.0 == tree.yview()[0] < tree.yview()[1] < 1.0
     assert scrollbar.get() == tree.yview()
 

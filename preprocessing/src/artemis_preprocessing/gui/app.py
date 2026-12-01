@@ -502,13 +502,13 @@ def main():
     right_panel = tk.Frame(root)
     right_panel.grid(row=2, column=1, sticky="nsew", padx=(5, 10), pady=(0, 10))
     right_panel.grid_columnconfigure(0, weight=1)
-    right_panel.grid_rowconfigure(0, weight=3, uniform="output")
-    right_panel.grid_rowconfigure(2, weight=2, uniform="output")
+    right_panel.grid_rowconfigure(0, weight=1, uniform="output")
+    right_panel.grid_rowconfigure(2, weight=3, uniform="output")
 
     # Console output widget
     console_label = tk.Label(right_panel, text="Console:")
     console_label.grid(row=1, column=0, sticky="w", pady=(10, 0))
-    console = ScrolledText(right_panel, state="disabled", width=64, height=11)
+    console = ScrolledText(right_panel, state="disabled", width=64, height=14)
     console.grid(row=2, column=0, sticky="nsew")
 
     # Redirect stdout and stderr to the console widget
@@ -1413,7 +1413,7 @@ def main():
         sent_panel,
         columns=("series", "modality", "files", "sent_at"),
         show="headings",
-        height=11,
+        height=6,
     )
     sent_scrollbar = tk.Scrollbar(sent_panel, orient="vertical", command=sent_tree.yview)
     sent_tree.configure(yscrollcommand=sent_scrollbar.set)
