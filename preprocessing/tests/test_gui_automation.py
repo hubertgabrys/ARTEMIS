@@ -186,7 +186,9 @@ def test_sent_history_uses_about_a_quarter_of_output_height_and_scrolls(workflow
 def test_workflow_sections_and_stop_during_base_plan_fetch(workflow):
     assert list(workflow.sections) == ["Settings", "Full automation", "Manual workflow"]
     assert [item.cget("text") for item in workflow.settings] == [
-        "Automatic registration approval", "Propagate PTVs (WARP study)", "Accela adaptation"
+        "Automatic registration approval",
+        "Propagate PTVs (WARP study)",
+        "Skip registration (Accela, MUSIC)",
     ]
     manual_widgets = list(descendants(workflow.sections["Manual workflow"]))
     assert {item.cget("text") for item in manual_widgets if isinstance(item, tk.Button)} == {
