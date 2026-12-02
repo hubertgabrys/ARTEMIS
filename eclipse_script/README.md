@@ -179,6 +179,17 @@ across all recorded control points in each beam, using signed bank-to-bank
 gaps from ESAPI 19.0. Each observation counts equally and the gap uses the MLC
 positions before jaw clipping.
 
+Accela1008 beams use a dual-layer, staggered MLC, and ESAPI reports both layers
+in one leaf array. For these beams ARTEMIS follows the Eclipse NEO definition.
+It intersects the layers on strips bounded by both layers' leaf boundaries and
+counts a strip as open only when its gap exceeds the 0.5 mm parking gap of
+closed leaves. The layer geometry is in `StackedMlcGeometry.Accela`. On a
+two-arc VMAT reference plan, this reproduced the Eclipse NEO values of 38.7 % and 39.7 %, while the
+per-leaf-pair score gave 48.2 % and 47.5 %. The geometry assumes that the 93
+ESAPI leaf columns hold the 46-pair distal layer and then the 47-pair proximal
+layer. Because the layers are staggered, swapping the two blocks changes only
+the outermost strips.
+
 The QA panel matches treatment beams by exact ID for both MMO and SAS10. MMO
 shows the relative percentage change. SAS10 shows the difference in percentage
 points and uses informational styling for valid comparisons. Missing, ambiguous,
@@ -191,7 +202,10 @@ a 10 mm gap, and representative IMRT and VMAT comparisons in Eclipse 19.0.
 Exercise reordered and unmatched beam IDs in both metrics, including a manually
 selected base plan with fewer treatment beams. Also exercise a beam without an
 MLC. Verify MMO with a hand-counted field that has an opening in the first
-leaf pair and a crossed pair after it.
+leaf pair and a crossed pair after it. For Accela, compare SAS10 with Eclipse NEO
+on the commissioned reference plan. A mismatch means the ESAPI leaf columns are
+not laid out as two consecutive layer blocks. MMO still averages the per-layer
+leaf pairs for Accela beams.
 
 ## Build
 

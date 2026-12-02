@@ -212,8 +212,12 @@ namespace USZ_ARTEMIS
             if (unavailable != null)
                 return unavailable;
 
-            SmallApertureScoreResult score = SmallApertureScore.Calculate(
-                beamsWithSameId[0].ControlPoints.Select(controlPoint => controlPoint.LeafPositions));
+            Beam beam = beamsWithSameId[0];
+            IEnumerable<float[,]> leafPositions = beam.ControlPoints.Select(controlPoint => controlPoint.LeafPositions);
+            // Accela reports both MLC layers in LeafPositions; score the intersected aperture.
+            SmallApertureScoreResult score = DoseCheckLauncher.IsAccelaMachine(beam.TreatmentUnit?.Id)
+                ? SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela)
+                : SmallApertureScore.Calculate(leafPositions);
             percentage = score.Percentage;
             switch (score.Status)
             {
