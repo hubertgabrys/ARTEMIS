@@ -47,6 +47,18 @@ public sealed class BeamPairingTests
     }
 
     [Fact]
+    public void Keeps_the_caller_order_of_selected_then_reference_only_beams()
+    {
+        // The QA panel sorts each plan by beam number before pairing.
+        var selected = new[] { (Id: "Field 1", Mmo: 1.0), (Id: "Field 10", Mmo: 10.0), (Id: "Field 2", Mmo: 2.0) };
+        var reference = new[] { (Id: "Field 3", Mmo: 3.0), (Id: "Field 2", Mmo: 2.0), (Id: "Field 0", Mmo: 0.0) };
+
+        var pairs = BeamPairing.ById(selected, reference, beam => beam.Id);
+
+        Assert.Equal(new[] { "Field 1", "Field 10", "Field 2", "Field 3", "Field 0" }, pairs.Select(pair => pair.Id));
+    }
+
+    [Fact]
     public void Retains_duplicate_ids_so_the_report_can_flag_ambiguity()
     {
         var selected = new[] { (Id: "A1", Mmo: 12.5) };

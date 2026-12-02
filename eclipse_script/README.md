@@ -190,20 +190,59 @@ ESAPI leaf columns hold the 46-pair distal layer and then the 47-pair proximal
 layer. Because the layers are staggered, swapping the two blocks changes only
 the outermost strips.
 
-The QA panel matches treatment beams by exact ID for both MMO and SAS10. MMO
+After the fields, the panel reports a plan SAS10. It pools the open
+observations of all treatment beams, so each one counts equally. On the
+reference plan this gave 39.2 %, matching Eclipse NEO. The mean of the field
+scores and the MU-weighted mean also rounded to 39.2 %, so that plan does not
+show which aggregation Eclipse uses. If any beam has no MLC, no control points
+or invalid leaf positions, the plan score is `n/a` with that reason.
+
+Below SAS10, the panel reports three MLC complexity metrics for Accela1008
+beams. They follow the Eclipse NEO definitions in
+`reference/eclipse_algorithms/` and use the same layer intersection and
+0.5 mm open threshold as SAS10:
+
+- **Edge penalty** (1/mm, Younge et al. 2012) sums perimeter over area for
+  each separate aperture of a control point. Adjacent open strips belong to the
+  same aperture only when their leaf intervals overlap. The perimeter counts
+  the leaf-side edges, so the tip edges are left out.
+- **1-MCS** (McNiven et al. 2010) is one minus the product of the leaf
+  sequence variability of both banks and the aperture area variability. The
+  aperture area variability is relative to the largest opening of each strip
+  over the field.
+- **Penumbra ratio** (%) is the area within 2.8 mm of the leaf tips and within
+  2.3 mm of exposed leaf sides, divided by the aperture area. Overlapping bands
+  are counted once.
+
+Each control point is weighted by half of the meterset segment on either side,
+as in the Eclipse NEO guide. The field value is the weighted mean over control
+points with an open aperture. The plan value is the MU-weighted mean of the
+field values. Other treatment units show `n/a (Accela only)`, because their jaw
+positions and leaf widths are not modelled.
+
+On the two-arc reference plan, 13 of the 15 displayed values matched Eclipse
+NEO. Two differ by one unit in the last digit. Field 1 edge penalty is 0.391
+1/mm against 0.392 (unrounded 0.3906). The plan penumbra ratio is 50.2 %
+against 50.3 % (unrounded 50.23 %). The plan edge penalty and 1-MCS confirm the
+MU-weighted plan rule. The cause of these two differences is not known, and
+they do not depend on the ESAPI layer order.
+
+The QA panel lists fields in beam-number order of the selected plan, followed by
+reference-only fields in their own beam-number order. It matches treatment beams by exact ID for all metrics. MMO
 shows the relative percentage change. SAS10 shows the difference in percentage
-points and uses informational styling for valid comparisons. Missing, ambiguous,
+points, as does penumbra ratio. Edge penalty and 1-MCS show the absolute
+difference. Valid comparisons use informational styling. Missing, ambiguous,
 or invalid beam data produces an `n/a` warning with the reason while retaining
 an available score from the other plan.
 
-SAS10 uses the Core calculator embedded by Costura. After rebuilding and
+SAS10 and the complexity metrics use Core calculators embedded by Costura. After rebuilding and
 deploying the main plugin, verify a field with hand-counted leaf gaps, including
 a 10 mm gap, and representative IMRT and VMAT comparisons in Eclipse 19.0.
 Exercise reordered and unmatched beam IDs in both metrics, including a manually
 selected base plan with fewer treatment beams. Also exercise a beam without an
 MLC. Verify MMO with a hand-counted field that has an opening in the first
-leaf pair and a crossed pair after it. For Accela, compare SAS10 with Eclipse NEO
-on the commissioned reference plan. A mismatch means the ESAPI leaf columns are
+leaf pair and a crossed pair after it. For Accela, compare SAS10, edge penalty,
+1-MCS and penumbra ratio with Eclipse NEO on the commissioned reference plan. A mismatch means the ESAPI leaf columns are
 not laid out as two consecutive layer blocks. MMO still averages the per-layer
 leaf pairs for Accela beams.
 

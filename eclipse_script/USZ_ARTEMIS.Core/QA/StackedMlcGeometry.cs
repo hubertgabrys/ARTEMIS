@@ -43,7 +43,11 @@ namespace USZ_ARTEMIS.Core.QA
             },
             closedLeafGapMm: 0.5);
 
+        // Leaf positions are single precision; a parked pair can read slightly above its nominal gap.
+        internal const double ClosedGapToleranceMm = 1e-3;
+
         private readonly int[][] stripColumns;
+        private readonly double[] stripWidths;
 
         public StackedMlcGeometry(IEnumerable<IEnumerable<double>> layerLeafBoundaries, double closedLeafGapMm)
         {
@@ -92,6 +96,7 @@ namespace USZ_ARTEMIS.Core.QA
             }
 
             stripColumns = strips.ToArray();
+            stripWidths = edges.Skip(1).Zip(edges, (upper, lower) => upper - lower).ToArray();
             LeafPairCount = layers.Sum(boundaries => boundaries.Length - 1);
             ClosedLeafGapMm = closedLeafGapMm;
         }
@@ -107,6 +112,47 @@ namespace USZ_ARTEMIS.Core.QA
 
         /// <summary>Leaf-pair columns of all layers that cover the given strip.</summary>
         internal int[] GetStripColumns(int strip) => stripColumns[strip];
+
+        /// <summary>Width (mm, across the leaf direction) of the given strip.</summary>
+        internal double GetStripWidth(int strip) => stripWidths[strip];
+
+        /// <summary>
+        /// Aperture of every strip at one control point: the largest bank-0 and smallest bank-1
+        /// position of the layers covering it. Returns false if the array does not match the geometry
+        /// or holds a non-finite position.
+        /// </summary>
+        internal bool TryGetStripApertures(float[,] positions, double[] left, double[] right)
+        {
+            if (positions.GetLength(0) != 2 || positions.GetLength(1) != LeafPairCount)
+                return false;
+
+            for (int leaf = 0; leaf < LeafPairCount; leaf++)
+            {
+                if (!IsFinite(positions[0, leaf]) || !IsFinite(positions[1, leaf]))
+                    return false;
+            }
+
+            for (int strip = 0; strip < stripColumns.Length; strip++)
+            {
+                double l = double.NegativeInfinity;
+                double r = double.PositiveInfinity;
+                foreach (int column in stripColumns[strip])
+                {
+                    l = Math.Max(l, positions[0, column]);
+                    r = Math.Min(r, positions[1, column]);
+                }
+
+                left[strip] = l;
+                right[strip] = r;
+            }
+
+            return true;
+        }
+
+        /// <summary>True if the strip gap exceeds the parking gap of closed leaves.</summary>
+        internal bool IsOpen(double gap) => gap > ClosedLeafGapMm + ClosedGapToleranceMm;
+
+        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
         private static int FindLeaf(double[] boundaries, double position)
         {
