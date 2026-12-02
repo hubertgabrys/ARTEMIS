@@ -348,10 +348,14 @@ namespace USZ_ARTEMIS
             if (btnDoseCheckWaterQa == null)
                 return;
 
-            bool isAccela = DoseCheckLauncher.IsAccelaMachine(GetSelectedMachineId());
+            string machineId = GetSelectedMachineId();
+            bool isAccela = DoseCheckLauncher.IsAccelaMachine(machineId);
+            bool isSciMoCaMachine = string.Equals(machineId, "Edge2018", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(machineId, "TrueBeam3232", StringComparison.OrdinalIgnoreCase);
+
+            btnSendSciMoCa.Visibility = isSciMoCaMachine ? Visibility.Visible : Visibility.Collapsed;
             btnSendDoseCheck.Visibility = isAccela ? Visibility.Visible : Visibility.Collapsed;
-            btnDoseCheckWaterQa.Visibility = btnSendDoseCheck.Visibility;
-            btnEclipseWaterQa.Content = isAccela ? "sCT QA (Eclipse)" : "Perform PSQA (water recalculation)";
+            btnDoseCheckWaterQa.IsEnabled = isAccela;
         }
 
         private void BtnEclipseWaterQa_Click(object sender, RoutedEventArgs e)
@@ -434,7 +438,6 @@ namespace USZ_ARTEMIS
             string title = waterPsqa ? "DoseCHECK water PSQA" : "Send to DoseCHECK";
             string executable = waterPsqa ? AppPaths.DoseCheckPsqaExecutablePath : AppPaths.DoseCheckExecutablePath;
             string workingDirectory = waterPsqa ? AppPaths.DoseCheckPsqaWorkingDirectory : AppPaths.DoseCheckWorkingDirectory;
-            qaWorkflowActions.IsEnabled = false;
             try
             {
                 if (!string.IsNullOrWhiteSpace(AppPaths.ConfigurationLoadError))
@@ -458,10 +461,6 @@ namespace USZ_ARTEMIS
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                qaWorkflowActions.IsEnabled = true;
             }
         }
 

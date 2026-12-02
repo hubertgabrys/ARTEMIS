@@ -53,16 +53,22 @@ namespace USZ_ARTEMIS.QA
 
 
 
-                            // search for volume with same ID in the original plan
-                            foreach (Structure tempStrOrigina in originalPlan.StructureSet.Structures)
+                            // search for volume with same ID (case-insensitive) in the original plan
+                            StructureIdMatch<Structure> originalMatch = StructureIdMatching.FindById(
+                                originalPlan.StructureSet.Structures, tempStrAdapted.Id, s => s.Id);
+                            if (originalMatch.Status == StructureIdMatchStatus.Ambiguous)
                             {
-                                if (tempStrOrigina.Id.Equals(tempStrAdapted.Id))
+                                comparisons.Add(new TargetVolumeComparison
                                 {
-                                    // found, extract volume
-                                    tempVolumeOriginaStructure = tempStrOrigina.Volume;
-
-                                }
-
+                                    Text = tempStrAdapted.Id + " matches several structures in the original plan (case-insensitive)",
+                                    Status = QaStatus.Error
+                                });
+                                continue;
+                            }
+                            if (originalMatch.Status == StructureIdMatchStatus.Matched)
+                            {
+                                // found, extract volume
+                                tempVolumeOriginaStructure = originalMatch.Match.Volume;
                             }
 
                             // calculate change and write it to string

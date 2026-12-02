@@ -193,25 +193,28 @@
                             Content="Compare to original plan"
                             Click="BtnComparePlans_Click"/>
 
-                    <StackPanel x:Name="qaWorkflowActions">
+                    <StackPanel>
+                        <!-- Exactly one send action is visible: SciMoCa for Edge/TrueBeam, DoseCHECK for Accela. -->
                         <UniformGrid Rows="1">
-                            <Button Content="Send to SciMoCa"
+                            <Button x:Name="btnSendSciMoCa"
+                                    Content="Send to SciMoCa"
                                     Click="BtnSendSciMoCa_Click"/>
                             <Button x:Name="btnSendDoseCheck"
                                     Content="Send to DoseCHECK"
                                     Click="BtnSendDoseCheck_Click"
-                                    Margin="8,0,0,8"
                                     Visibility="Collapsed"/>
                         </UniformGrid>
                         <UniformGrid Rows="1">
                             <Button x:Name="btnEclipseWaterQa"
-                                    Content="Perform PSQA (water recalculation)"
+                                    Content="sCT QA (Eclipse)"
                                     Click="BtnEclipseWaterQa_Click"/>
                             <Button x:Name="btnDoseCheckWaterQa"
                                     Content="sCT QA (DoseCHECK)"
                                     Click="BtnDoseCheckWaterQa_Click"
                                     Margin="8,0,0,8"
-                                    Visibility="Collapsed"/>
+                                    IsEnabled="False"
+                                    ToolTip="Available only for Accela1008."
+                                    ToolTipService.ShowOnDisabled="True"/>
                         </UniformGrid>
                     </StackPanel>
                 </StackPanel>
