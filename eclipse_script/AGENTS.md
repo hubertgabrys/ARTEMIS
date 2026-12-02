@@ -10,7 +10,7 @@ These instructions apply to `eclipse_script/` and add to the repository-wide rul
 
 ## Local-Only Inputs
 
-`ESAPI-19.0/` (the proprietary Varian assemblies) and `reference/` (the converted ESAPI 19.0 documentation) are gitignored. They exist only on the developer workstation, so fresh clones, cloud agents, and GitHub Actions do not have them. CI downloads the assemblies from a private URL configured in the repository settings.
+`ESAPI-19.0/` (the proprietary Varian assemblies) and `reference/` (the converted ESAPI 19.0 documentation) are gitignored. They exist only on the developer workstation, so fresh clones, cloud agents, and GitHub Actions do not have them. CI therefore runs only the offline tests; the plugin itself is built in Visual Studio on the licensed workstation.
 
 - If `ESAPI-19.0/` is missing, `USZ_ARTEMIS.sln` cannot build. Run only the offline tests and state that the full build was not run.
 - If `reference/` is missing, do not answer ESAPI questions from memory or from other ESAPI versions. State that the 19.0 reference was unavailable and list the types and members that still need verification.
