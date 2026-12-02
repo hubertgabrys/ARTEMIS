@@ -2,11 +2,13 @@
 
 ## Python Executable
 
-Build the executable on Windows:
+Build the executable on Windows with Python 3.13 (x64), from the project virtual environment.
+`constraints-dev.txt` pins PyInstaller and its dependencies, so every build uses the same toolchain:
 
-```bash
+```powershell
 cd preprocessing
-python packaging/pyinstaller/generate_exe.py
+.venv\Scripts\python -m pip install -c constraints-dev.txt -e . pyinstaller
+.venv\Scripts\python packaging/pyinstaller/generate_exe.py
 ```
 
 Deploy `artemis_preprocessing.exe` and the local `.env` file to the approved server folder.
