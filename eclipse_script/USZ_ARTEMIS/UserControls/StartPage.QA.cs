@@ -95,9 +95,14 @@ namespace USZ_ARTEMIS
             List<Beam> therapyBeamsOriginal = originalPlan.Beams.Where(beam => !beam.IsSetupField)
                 .OrderBy(beam => beam.BeamNumber).ToList();
 
-            var beamPairs = BeamPairing.ById(therapyBeamsSelected, therapyBeamsOriginal, beam => beam.Id).ToList();
-            AddMmoComparison(outputQA, beamPairs);
-            AddQaOutputSeparator(outputQA);
+            // MMO is not meaningful for the dual-layer Accela MLC, so skip it when every field is Accela.
+            bool allBeamsAccela = therapyBeamsSelected.Concat(therapyBeamsOriginal).All(IsAccelaBeam);
+            if (!allBeamsAccela)
+            {
+                var beamPairs = BeamPairing.ById(therapyBeamsSelected, therapyBeamsOriginal, beam => beam.Id).ToList();
+                AddMmoComparison(outputQA, beamPairs);
+                AddQaOutputSeparator(outputQA);
+            }
 
             List<BeamMlcMetrics> mlcMetricsSelected = CalculateMlcMetrics(therapyBeamsSelected);
             List<BeamMlcMetrics> mlcMetricsOriginal = CalculateMlcMetrics(therapyBeamsOriginal);
@@ -158,7 +163,7 @@ namespace USZ_ARTEMIS
                 }
 
                 AddQaStatusLine(document,
-                    $"MMO {pair.Id} = {selectedText} (reference {referenceText}; {changeText})",
+                    $"MMO {pair.Id} = {selectedText} (ref. {referenceText}; {changeText})",
                     QaStatusClassifier.ForMmoChange(displayedChange));
             }
         }
@@ -170,12 +175,20 @@ namespace USZ_ARTEMIS
             if (unavailable != null)
                 return unavailable;
 
+            if (IsAccelaBeam(beamsWithSameId[0]))
+                return "n/a (not for Accela)";
+
             double opening = MetricsCalc.GetMeanMlcOpening(beamsWithSameId[0]);
             if (double.IsNaN(opening) || double.IsInfinity(opening))
                 return "n/a (unavailable MLC opening)";
 
             mmo = opening;
             return $"{opening:F1} mm";
+        }
+
+        private static bool IsAccelaBeam(Beam beam)
+        {
+            return DoseCheckLauncher.IsAccelaMachine(beam.TreatmentUnit?.Id);
         }
 
         private sealed class BeamMlcMetrics
@@ -228,7 +241,7 @@ namespace USZ_ARTEMIS
                 List<ControlPoint> controlPoints = beam.ControlPoints.ToList();
                 List<float[,]> leafPositions = controlPoints.Select(controlPoint => controlPoint.LeafPositions).ToList();
                 // Accela reports both MLC layers in LeafPositions; score the intersected aperture.
-                bool isAccela = DoseCheckLauncher.IsAccelaMachine(beam.TreatmentUnit?.Id);
+                bool isAccela = IsAccelaBeam(beam);
                 SmallApertureScoreResult sas10 = isAccela
                     ? SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela)
                     : SmallApertureScore.Calculate(leafPositions);
@@ -277,8 +290,12 @@ namespace USZ_ARTEMIS
             var pairs = BeamPairing.ById(selectedBeams, referenceBeams, beam => beam.Id).ToList();
             MlcComplexityResult? selectedPlan = CombineMlcComplexity(selectedBeams);
             MlcComplexityResult? referencePlan = CombineMlcComplexity(referenceBeams);
-            foreach (ComplexityMetric metric in ComplexityMetrics)
+            for (int iMetric = 0; iMetric < ComplexityMetrics.Length; iMetric++)
             {
+                ComplexityMetric metric = ComplexityMetrics[iMetric];
+                if (iMetric > 0)
+                    AddQaOutputSeparator(document);
+
                 foreach (BeamPair<BeamMlcMetrics> pair in pairs)
                 {
                     string selectedText = DescribeBeamComplexity(pair.Selected, metric, out double? selectedValue);
@@ -352,7 +369,7 @@ namespace USZ_ARTEMIS
             string selectedText, double? selectedValue, string originalText, double? originalValue,
             int decimals, string changeUnit)
         {
-            string line = $"{label} = {selectedText} (reference {originalText}";
+            string line = $"{label} = {selectedText} (ref. {originalText}";
             if (selectedValue.HasValue && originalValue.HasValue)
             {
                 double change = QaStatusClassifier.RoundPercentageForDisplay(

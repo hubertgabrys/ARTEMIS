@@ -7,6 +7,6 @@
     Format: four numeric parts (YY.M.D.N by convention), each 0-65534.
   -->
   <PropertyGroup>
-    <ArtemisVersion>26.12.2.2</ArtemisVersion>
+    <ArtemisVersion>26.12.2.4</ArtemisVersion>
   </PropertyGroup>
 </Project>

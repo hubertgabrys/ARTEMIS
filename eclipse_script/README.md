@@ -177,9 +177,12 @@ DoseCHECK results, and exercise the existing Edge and TrueBeam QA actions.
 ## MLC opening metrics in plan comparison
 
 **Compare to original plan** uses the historical mean MLC opening (MMO)
-calculation for all treatment beams. It skips the first leaf pair at each
-control point and averages absolute bank-to-bank gaps greater than 0.01 mm.
-This also counts crossed pairs whose absolute gap exceeds 0.01 mm.
+calculation for treatment beams on non-Accela units. It skips the first leaf
+pair at each control point and averages absolute bank-to-bank gaps greater
+than 0.01 mm. This also counts crossed pairs whose absolute gap exceeds
+0.01 mm. MMO is not calculated for Accela1008 beams. When every treatment beam
+of both plans is on Accela1008, the MMO section is omitted. Otherwise an
+Accela1008 beam shows `n/a (not for Accela)` as a warning.
 
 **Compare to original plan** reports the Small Aperture Score (SAS10) for
 each treatment beam below MMO. The score is the percentage of open MLC leaf
@@ -207,7 +210,7 @@ show which aggregation Eclipse uses. If any beam has no MLC, no control points
 or invalid leaf positions, the plan score is `n/a` with that reason.
 
 Below SAS10, the panel reports three MLC complexity metrics for Accela1008
-beams. They follow the Eclipse NEO definitions in
+beams, each in its own section. They follow the Eclipse NEO definitions in
 `reference/eclipse_algorithms/` and use the same layer intersection and
 0.5 mm open threshold as SAS10:
 
@@ -252,8 +255,8 @@ selected base plan with fewer treatment beams. Also exercise a beam without an
 MLC. Verify MMO with a hand-counted field that has an opening in the first
 leaf pair and a crossed pair after it. For Accela, compare SAS10, edge penalty,
 1-MCS and penumbra ratio with Eclipse NEO on the commissioned reference plan. A mismatch means the ESAPI leaf columns are
-not laid out as two consecutive layer blocks. MMO still averages the per-layer
-leaf pairs for Accela beams.
+not laid out as two consecutive layer blocks. Confirm that an all-Accela
+comparison shows no MMO section.
 
 ## Build
 
