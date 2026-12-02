@@ -27,8 +27,9 @@ The production target is Varian ESAPI 19.0. Build
 `eclipse_script/ESAPI-19.0/` using Visual
 Studio on the licensed Windows workstation.
 
-Deploy the generated `USZ_ARTEMIS_v26.11.11.0.esapi.dll` to the Varian Published
-Scripts folder. Follow the [ESAPI 19.0 migration and validation notes](../eclipse_script/README.md),
+Deploy the generated `USZ_ARTEMIS_v<version>.esapi.dll` to the Varian Published
+Scripts folder, where `<version>` is `ArtemisVersion` in
+`eclipse_script/USZ_ARTEMIS/Version.props`. Follow the [ESAPI 19.0 migration and validation notes](../eclipse_script/README.md),
 including the local `CouchConfiguration` setting and verification of couch
 geometry and HU values in Eclipse 19.0.
 

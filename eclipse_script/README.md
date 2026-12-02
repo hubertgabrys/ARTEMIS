@@ -28,9 +28,17 @@ USZ_ARTEMIS/Core/**/*.cs --compiled into--> USZ_ARTEMIS plugin DLL
 There are no project references between `USZ_ARTEMIS` and
 `USZ_ARTEMIS.Core.Tests`, and no separate Core assembly to deploy. The C#
 namespaces and ESAPI entry point remain stable. The production target is
-ESAPI 19.0 / Eclipse 19.0, .NET Framework 4.8, and x64. The current plugin is
-`USZ_ARTEMIS_v26.11.11.0.esapi.dll`, with assembly, file, and informational
-version `26.11.11.0`.
+ESAPI 19.0 / Eclipse 19.0, .NET Framework 4.8, and x64.
+
+## Versioning
+
+The plugin version has a single source: `ArtemisVersion` in
+`USZ_ARTEMIS/Version.props`. To bump it, change only that value. The build
+derives the DLL name `USZ_ARTEMIS_v<version>.esapi.dll`, the assembly, file,
+and informational versions, and the version shown in the Eclipse window title.
+The value must have four numeric parts (by convention `YY.M.D.N`), each at most
+65534. `PluginVersionSourceTests` in the offline tests fails if the version
+literal is copied into another plugin source file.
 
 ## Required Local Files
 

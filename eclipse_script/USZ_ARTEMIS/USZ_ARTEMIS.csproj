@@ -1,6 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="12.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="..\packages\Costura.Fody.6.0.0\build\Costura.Fody.props" Condition="Exists('..\packages\Costura.Fody.6.0.0\build\Costura.Fody.props')" />
+  <Import Project="Version.props" />
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
     <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
@@ -8,7 +9,7 @@
     <OutputType>library</OutputType>
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>USZ_ARTEMIS</RootNamespace>
-    <AssemblyName>USZ_ARTEMIS_v26.12.2.2.esapi</AssemblyName>
+    <AssemblyName>USZ_ARTEMIS_v$(ArtemisVersion).esapi</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <ProjectTypeGuids>{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
@@ -221,6 +222,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="Version.props" />
     <None Include="Configuration\USZ_ARTEMIS.AppPaths.example.json" />
     <None Include="Configuration\USZ_ARTEMIS.esapi.json" Condition="Exists('Configuration\USZ_ARTEMIS.esapi.json')">
       <TargetPath>USZ_ARTEMIS.esapi.json</TargetPath>
@@ -260,4 +262,27 @@
     <Error Condition="!Exists('..\packages\Costura.Fody.6.0.0\build\Costura.Fody.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Costura.Fody.6.0.0\build\Costura.Fody.targets'))" />
   </Target>
   <Import Project="..\packages\Costura.Fody.6.0.0\build\Costura.Fody.targets" Condition="Exists('..\packages\Costura.Fody.6.0.0\build\Costura.Fody.targets')" />
+  <!--
+    The version attributes are generated from ArtemisVersion in Version.props,
+    so the DLL name, assembly metadata, and window title cannot drift apart.
+  -->
+  <Target Name="ValidateArtemisVersion" BeforeTargets="PrepareForBuild">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(ArtemisVersion)', '^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$'))" Text="ArtemisVersion '$(ArtemisVersion)' in Version.props must have four numeric parts, for example 26.12.2.0." />
+  </Target>
+  <Target Name="GenerateArtemisVersionInfo" BeforeTargets="CoreCompile" DependsOnTargets="PrepareForBuild">
+    <PropertyGroup>
+      <ArtemisVersionInfoFile>$(IntermediateOutputPath)USZ_ARTEMIS.Version.g.cs</ArtemisVersionInfoFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ArtemisVersionInfoLine Include="// &lt;auto-generated&gt; Generated from Version.props by USZ_ARTEMIS.csproj. Do not edit. &lt;/auto-generated&gt;" />
+      <_ArtemisVersionInfoLine Include="[assembly: System.Reflection.AssemblyVersion(&quot;$(ArtemisVersion)&quot;)]" />
+      <_ArtemisVersionInfoLine Include="[assembly: System.Reflection.AssemblyFileVersion(&quot;$(ArtemisVersion)&quot;)]" />
+      <_ArtemisVersionInfoLine Include="[assembly: System.Reflection.AssemblyInformationalVersion(&quot;$(ArtemisVersion)&quot;)]" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(ArtemisVersionInfoFile)" Lines="@(_ArtemisVersionInfoLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(ArtemisVersionInfoFile)" />
+      <FileWrites Include="$(ArtemisVersionInfoFile)" />
+    </ItemGroup>
+  </Target>
 </Project>
