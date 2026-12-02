@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from artemis_preprocessing.gui import app
+from artemis_preprocessing.io.quiet_period import QUIET_WINDOW_ENV
 
 
 def descendants(widget):
@@ -83,6 +84,7 @@ def workflow(monkeypatch, tmp_path):
         ),
     )
     monkeypatch.setattr(sys, "argv", ["artemis-preprocessing", "DEMO", "Example", "1.2.1"])
+    monkeypatch.delenv(QUIET_WINDOW_ENV, raising=False)
     monkeypatch.setattr(app, "load_environment", lambda *_: None)
     monkeypatch.setattr(app, "configure_sitk_threads", lambda: None)
     paths = {"INPUT_DIR": str(input_root), "BASEPLAN_DIR": str(base_root)}
@@ -219,6 +221,37 @@ def test_workflow_sections_and_stop_during_base_plan_fetch(workflow):
     assert workflow.workers == []
     assert workflow.button.cget("state") == tk.NORMAL
     assert workflow.status.cget("text") == "Stopped"
+
+
+def test_imaging_refresh_waits_for_default_quiet_window(workflow, monkeypatch):
+    waits = []
+    monkeypatch.setattr(app, "wait_for_stable_imaging", lambda *args: waits.append(args))
+    get_imaging = next(
+        widget for widget in descendants(workflow.sections["Manual workflow"])
+        if isinstance(widget, tk.Button) and widget.cget("text") == "Get imaging"
+    )
+
+    get_imaging.invoke()
+    workflow.workers.pop(0)()
+
+    assert waits == [(str(app.Path(workflow.daily_file).parent), 15.0)]
+
+
+def test_invalid_quiet_window_setting_stops_startup(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["artemis-preprocessing", "DEMO", "Example", "1.2.1"])
+    monkeypatch.setattr(app, "load_environment", lambda *_: None)
+    monkeypatch.setattr(app, "configure_sitk_threads", lambda: None)
+    paths = {"INPUT_DIR": str(tmp_path), "BASEPLAN_DIR": str(tmp_path)}
+    monkeypatch.setattr(app, "require_env", paths.__getitem__)
+    monkeypatch.setenv(QUIET_WINDOW_ENV, "0")
+    monkeypatch.setattr(app.tk, "Tk", lambda: pytest.fail("GUI started with invalid setting"))
+
+    console = StringIO()
+    with redirect_stdout(console), pytest.raises(SystemExit) as exc:
+        app.main()
+
+    assert exc.value.code == 1
+    assert QUIET_WINDOW_ENV in console.getvalue()
 
 
 def test_stop_during_imaging_does_not_start_registration(workflow):

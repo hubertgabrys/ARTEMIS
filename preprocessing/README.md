@@ -29,6 +29,21 @@ the Mac and Windows environments.
 
 Runtime configuration is still loaded from `.env`. Start from `configs/env.example` and keep real clinical paths, registration log locations, and credentials out of Git.
 
+### Imaging quiet period
+
+Before "Get imaging" renames, resamples, or lists files, it waits until nothing
+in the patient input folder has been written for `IMAGING_QUIET_WINDOW_SECONDS`
+(default 15). Ages are measured against a short-lived probe file
+(`.artemis_clock_probe_*.tmp`) created in the same folder, so on a network share
+both timestamps come from the file server's clock rather than the workstation's.
+The folder must therefore be writable. Invalid values stop startup.
+
+The quiet period lowers, but does not remove, the risk of processing a series
+that is still arriving: a transfer that stalls for longer than the window still
+looks finished. On SMB shares without directory leasing, the Windows client can
+cache directory listings and file metadata for about 10 s, so keep the window
+above that.
+
 ## Run
 
 ```bash

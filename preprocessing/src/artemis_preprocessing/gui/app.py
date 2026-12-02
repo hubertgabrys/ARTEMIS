@@ -29,11 +29,15 @@ from artemis_preprocessing.imaging.resampling import (
     resample_mr_series_by_description,
 )
 from artemis_preprocessing.io.export import send_files_to_aria
+from artemis_preprocessing.io.quiet_period import (
+    DEFAULT_QUIET_WINDOW_S,
+    quiet_window_from_env,
+    wait_for_quiet_directory,
+)
 from artemis_preprocessing.utils import (
     load_environment,
     check_if_ct_present,
     configure_sitk_threads,
-    count_files,
     get_datetime,
     require_env,
 )
@@ -196,24 +200,13 @@ def rename_all_dicom_files(directory_path: str) -> None:
         raise errors[0]
 
 
-def wait_for_stable_imaging(directory: str, interval: float = 2.0,
-                            stable_checks: int = 3) -> dict:
-    """Wait until file count stabilizes before continuing downstream processing."""
-    previous_total: int | None = None
-    consecutive = 0
-    result = {}
-    while consecutive < stable_checks:
-        # result = list_dicom_series(directory, imaging_only=True)
-        # total = sum(len(info["files"]) for info in result.values())
-        total = count_files(directory)
-        if total == previous_total:
-            consecutive += 1
-        else:
-            consecutive = 0
-            previous_total = total
-        if consecutive < stable_checks:
-            time.sleep(interval)
-    return result
+def wait_for_stable_imaging(directory: str,
+                            quiet_window_s: float = DEFAULT_QUIET_WINDOW_S) -> None:
+    """Wait until nothing in *directory* was written for *quiet_window_s* seconds.
+
+    Ages are measured on the file server's clock (see ``io.quiet_period``).
+    """
+    wait_for_quiet_directory(directory, quiet_window_s)
 
 
 def ct_already_resampled(directory: str) -> bool:
@@ -423,6 +416,12 @@ def main():
         input_root = Path(require_env("INPUT_DIR"))
         baseplan_root = Path(require_env("BASEPLAN_DIR"))
     except EnvironmentError as exc:
+        print(str(exc))
+        sys.exit(1)
+
+    try:
+        imaging_quiet_window_s = quiet_window_from_env()
+    except ValueError as exc:
         print(str(exc))
         sys.exit(1)
 
@@ -921,7 +920,7 @@ def main():
                     raise FileNotFoundError(
                         f"Input directory '{input_dir}' does not exist"
                     )
-                wait_for_stable_imaging(str(input_dir))
+                wait_for_stable_imaging(str(input_dir), imaging_quiet_window_s)
                 today_yyyymmdd = datetime.date.today().strftime("%Y%m%d")
                 if _has_old_dicom_files(str(input_dir), today_yyyymmdd):
                     def warn_and_stop():
