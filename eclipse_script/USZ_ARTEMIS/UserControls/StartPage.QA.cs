@@ -89,14 +89,22 @@ namespace USZ_ARTEMIS
             }
             AddQaOutputSeparator(outputQA);
 
-            List<Beam> therapyBeamsSelected = selectedPlan.Beams.Where(beam => !beam.IsSetupField).ToList();
-            List<Beam> therapyBeamsOriginal = originalPlan.Beams.Where(beam => !beam.IsSetupField).ToList();
+            // List fields in treatment order; pairing keeps the selected plan's order.
+            List<Beam> therapyBeamsSelected = selectedPlan.Beams.Where(beam => !beam.IsSetupField)
+                .OrderBy(beam => beam.BeamNumber).ToList();
+            List<Beam> therapyBeamsOriginal = originalPlan.Beams.Where(beam => !beam.IsSetupField)
+                .OrderBy(beam => beam.BeamNumber).ToList();
 
             var beamPairs = BeamPairing.ById(therapyBeamsSelected, therapyBeamsOriginal, beam => beam.Id).ToList();
             AddMmoComparison(outputQA, beamPairs);
             AddQaOutputSeparator(outputQA);
 
-            AddSas10Comparison(outputQA, beamPairs);
+            List<BeamMlcMetrics> mlcMetricsSelected = CalculateMlcMetrics(therapyBeamsSelected);
+            List<BeamMlcMetrics> mlcMetricsOriginal = CalculateMlcMetrics(therapyBeamsOriginal);
+            AddSas10Comparison(outputQA, mlcMetricsSelected, mlcMetricsOriginal);
+            AddQaOutputSeparator(outputQA);
+
+            AddMlcComplexityComparison(outputQA, mlcMetricsSelected, mlcMetricsOriginal);
             AddQaOutputSeparator(outputQA);
 
             foreach (TargetVolumeComparison comparison in QA.Tools.GetAllTargetVolumeComparisons(selectedPlan, originalPlan))
@@ -170,29 +178,192 @@ namespace USZ_ARTEMIS
             return $"{opening:F1} mm";
         }
 
-        private static void AddSas10Comparison(FlowDocument document, IReadOnlyList<BeamPair<Beam>> beamPairs)
+        private sealed class BeamMlcMetrics
         {
-            if (beamPairs.Count == 0)
+            public BeamMlcMetrics(
+                string id, double monitorUnits, SmallApertureScoreResult sas10, MlcComplexityResult complexity)
+            {
+                Id = id;
+                MonitorUnits = monitorUnits;
+                Sas10 = sas10;
+                Complexity = complexity;
+            }
+
+            public string Id { get; }
+            public double MonitorUnits { get; }
+            public SmallApertureScoreResult Sas10 { get; }
+            public MlcComplexityResult Complexity { get; }
+        }
+
+        private sealed class ComplexityMetric
+        {
+            public ComplexityMetric(string name, Func<MlcComplexityResult, double?> value, int decimals,
+                string unit, string changeUnit)
+            {
+                Name = name;
+                Value = value;
+                Decimals = decimals;
+                Unit = unit;
+                ChangeUnit = changeUnit;
+            }
+
+            public string Name { get; }
+            public Func<MlcComplexityResult, double?> Value { get; }
+            public int Decimals { get; }
+            public string Unit { get; }
+            public string ChangeUnit { get; }
+        }
+
+        private static readonly ComplexityMetric[] ComplexityMetrics =
+        {
+            new ComplexityMetric("Edge penalty", result => result.EdgePenaltyPerMm, 3, " 1/mm", " 1/mm"),
+            new ComplexityMetric("1-MCS", result => result.OneMinusModulationComplexityScore, 3, "", ""),
+            new ComplexityMetric("Penumbra ratio", result => result.PenumbraRatioPercent, 1, "%", " pp")
+        };
+
+        private static List<BeamMlcMetrics> CalculateMlcMetrics(IEnumerable<Beam> beams)
+        {
+            return beams.Select(beam =>
+            {
+                List<ControlPoint> controlPoints = beam.ControlPoints.ToList();
+                List<float[,]> leafPositions = controlPoints.Select(controlPoint => controlPoint.LeafPositions).ToList();
+                // Accela reports both MLC layers in LeafPositions; score the intersected aperture.
+                bool isAccela = DoseCheckLauncher.IsAccelaMachine(beam.TreatmentUnit?.Id);
+                SmallApertureScoreResult sas10 = isAccela
+                    ? SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela)
+                    : SmallApertureScore.Calculate(leafPositions);
+                MlcComplexityResult complexity = isAccela
+                    ? MlcComplexity.CalculateField(
+                        leafPositions,
+                        controlPoints.Select(controlPoint => controlPoint.MetersetWeight).ToList(),
+                        StackedMlcGeometry.Accela)
+                    : MlcComplexityResult.UnsupportedMlc;
+                return new BeamMlcMetrics(beam.Id, beam.Meterset.Value, sas10, complexity);
+            }).ToList();
+        }
+
+        private static void AddSas10Comparison(FlowDocument document,
+            IReadOnlyList<BeamMlcMetrics> selectedBeams, IReadOnlyList<BeamMlcMetrics> referenceBeams)
+        {
+            if (selectedBeams.Count == 0 && referenceBeams.Count == 0)
             {
                 AddQaStatusLine(document, "SAS10 = n/a (no treatment beams)", QaStatus.Warning);
                 return;
             }
 
-            foreach (BeamPair<Beam> pair in beamPairs)
+            foreach (var pair in BeamPairing.ById(selectedBeams, referenceBeams, beam => beam.Id))
             {
-                string selectedText = DescribeSas10(pair.Selected, out double? selectedPercentage);
-                string originalText = DescribeSas10(pair.Reference, out double? originalPercentage);
-                string line = $"SAS10 {pair.Id} = {selectedText} (reference {originalText}";
-                if (selectedPercentage.HasValue && originalPercentage.HasValue)
+                string selectedText = DescribeBeamSas10(pair.Selected, out double? selectedPercentage);
+                string originalText = DescribeBeamSas10(pair.Reference, out double? originalPercentage);
+                AddComparisonLine(document, $"SAS10 {pair.Id}", selectedText, selectedPercentage,
+                    originalText, originalPercentage, 1, " pp");
+            }
+
+            string selectedPlanText = DescribePlanSas10(selectedBeams, out double? selectedPlanPercentage);
+            string originalPlanText = DescribePlanSas10(referenceBeams, out double? originalPlanPercentage);
+            AddComparisonLine(document, "SAS10 plan", selectedPlanText, selectedPlanPercentage,
+                originalPlanText, originalPlanPercentage, 1, " pp");
+        }
+
+        private static void AddMlcComplexityComparison(FlowDocument document,
+            IReadOnlyList<BeamMlcMetrics> selectedBeams, IReadOnlyList<BeamMlcMetrics> referenceBeams)
+        {
+            if (selectedBeams.Count == 0 && referenceBeams.Count == 0)
+            {
+                AddQaStatusLine(document, "MLC complexity = n/a (no treatment beams)", QaStatus.Warning);
+                return;
+            }
+
+            var pairs = BeamPairing.ById(selectedBeams, referenceBeams, beam => beam.Id).ToList();
+            MlcComplexityResult? selectedPlan = CombineMlcComplexity(selectedBeams);
+            MlcComplexityResult? referencePlan = CombineMlcComplexity(referenceBeams);
+            foreach (ComplexityMetric metric in ComplexityMetrics)
+            {
+                foreach (BeamPair<BeamMlcMetrics> pair in pairs)
                 {
-                    double change = QaStatusClassifier.RoundPercentageForDisplay(
-                        selectedPercentage.Value - originalPercentage.Value, 1);
-                    AddQaOutputLine(document, $"{line}; {change:+0.0;-0.0;0.0} pp)");
+                    string selectedText = DescribeBeamComplexity(pair.Selected, metric, out double? selectedValue);
+                    string originalText = DescribeBeamComplexity(pair.Reference, metric, out double? originalValue);
+                    AddComparisonLine(document, $"{metric.Name} {pair.Id}", selectedText, selectedValue,
+                        originalText, originalValue, metric.Decimals, metric.ChangeUnit);
                 }
-                else
-                {
-                    AddQaStatusLine(document, line + ")", QaStatus.Warning);
-                }
+
+                string selectedPlanText = DescribePlanComplexity(selectedPlan, metric, out double? selectedPlanValue);
+                string originalPlanText = DescribePlanComplexity(referencePlan, metric, out double? originalPlanValue);
+                AddComparisonLine(document, $"{metric.Name} plan", selectedPlanText, selectedPlanValue,
+                    originalPlanText, originalPlanValue, metric.Decimals, metric.ChangeUnit);
+            }
+        }
+
+        private static MlcComplexityResult? CombineMlcComplexity(IReadOnlyList<BeamMlcMetrics> beams)
+        {
+            if (beams.Count == 0)
+                return null;
+
+            return MlcComplexity.CombineFields(
+                beams.Select(beam => beam.Complexity).ToList(),
+                beams.Select(beam => beam.MonitorUnits).ToList());
+        }
+
+        private static string DescribeBeamComplexity(
+            IReadOnlyList<BeamMlcMetrics> beamsWithSameId, ComplexityMetric metric, out double? value)
+        {
+            value = null;
+            string unavailable = DescribeUnavailableBeam(beamsWithSameId.Count);
+            if (unavailable != null)
+                return unavailable;
+
+            return DescribeComplexity(beamsWithSameId[0].Complexity, metric, out value);
+        }
+
+        private static string DescribePlanComplexity(MlcComplexityResult? plan, ComplexityMetric metric, out double? value)
+        {
+            value = null;
+            if (!plan.HasValue)
+                return "n/a (no treatment beams)";
+
+            return DescribeComplexity(plan.Value, metric, out value);
+        }
+
+        private static string DescribeComplexity(MlcComplexityResult result, ComplexityMetric metric, out double? value)
+        {
+            value = metric.Value(result);
+            switch (result.Status)
+            {
+                case MlcComplexityStatus.Available:
+                    return value.Value.ToString("F" + metric.Decimals) + metric.Unit;
+                case MlcComplexityStatus.UnsupportedMlc:
+                    return "n/a (Accela only)";
+                case MlcComplexityStatus.NoMlc:
+                    return "n/a (no MLC)";
+                case MlcComplexityStatus.NoControlPoints:
+                    return "n/a (no control points)";
+                case MlcComplexityStatus.NoOpenAperture:
+                    return "n/a (no open MLC aperture)";
+                case MlcComplexityStatus.InvalidMetersetWeights:
+                    return "n/a (invalid meterset weights)";
+                case MlcComplexityStatus.InvalidMonitorUnits:
+                    return "n/a (invalid monitor units)";
+                default:
+                    return "n/a (invalid MLC leaf positions)";
+            }
+        }
+
+        private static void AddComparisonLine(FlowDocument document, string label,
+            string selectedText, double? selectedValue, string originalText, double? originalValue,
+            int decimals, string changeUnit)
+        {
+            string line = $"{label} = {selectedText} (reference {originalText}";
+            if (selectedValue.HasValue && originalValue.HasValue)
+            {
+                double change = QaStatusClassifier.RoundPercentageForDisplay(
+                    selectedValue.Value - originalValue.Value, decimals);
+                string digits = new string('0', decimals);
+                string format = $"+0.{digits};-0.{digits};0.{digits}";
+                AddQaOutputLine(document, $"{line}; {change.ToString(format)}{changeUnit})");
+            }
+            else
+            {
+                AddQaStatusLine(document, line + ")", QaStatus.Warning);
             }
         }
 
@@ -205,19 +376,27 @@ namespace USZ_ARTEMIS
             return null;
         }
 
-        private static string DescribeSas10(IReadOnlyList<Beam> beamsWithSameId, out double? percentage)
+        private static string DescribeBeamSas10(IReadOnlyList<BeamMlcMetrics> beamsWithSameId, out double? percentage)
         {
             percentage = null;
             string unavailable = DescribeUnavailableBeam(beamsWithSameId.Count);
             if (unavailable != null)
                 return unavailable;
 
-            Beam beam = beamsWithSameId[0];
-            IEnumerable<float[,]> leafPositions = beam.ControlPoints.Select(controlPoint => controlPoint.LeafPositions);
-            // Accela reports both MLC layers in LeafPositions; score the intersected aperture.
-            SmallApertureScoreResult score = DoseCheckLauncher.IsAccelaMachine(beam.TreatmentUnit?.Id)
-                ? SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela)
-                : SmallApertureScore.Calculate(leafPositions);
+            return DescribeSas10(beamsWithSameId[0].Sas10, out percentage);
+        }
+
+        private static string DescribePlanSas10(IReadOnlyList<BeamMlcMetrics> planBeams, out double? percentage)
+        {
+            percentage = null;
+            if (planBeams.Count == 0)
+                return "n/a (no treatment beams)";
+
+            return DescribeSas10(SmallApertureScore.CombineBeams(planBeams.Select(beam => beam.Sas10)), out percentage);
+        }
+
+        private static string DescribeSas10(SmallApertureScoreResult score, out double? percentage)
+        {
             percentage = score.Percentage;
             switch (score.Status)
             {
