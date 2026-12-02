@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace USZ_ARTEMIS.Core.QA
@@ -6,7 +7,7 @@ namespace USZ_ARTEMIS.Core.QA
     {
         private const double ClosedGapToleranceMm = 0.01;
 
-        public static double CalculateSingleLayer(IEnumerable<float[,]> controlPointLeafPositions)
+        public static double Calculate(IEnumerable<float[,]> controlPointLeafPositions)
         {
             int? leafPairCount = null;
             long openPairs = 0;
@@ -22,10 +23,11 @@ namespace USZ_ARTEMIS.Core.QA
                     return double.NaN;
 
                 leafPairCount = pairs;
-                for (int leaf = 0; leaf < pairs; leaf++)
+                // Match the historical MMO calculation, which starts at leaf index 1.
+                for (int leaf = 1; leaf < pairs; leaf++)
                 {
-                    double gap = (double)positions[1, leaf] - positions[0, leaf];
-                    if (double.IsNaN(gap) || double.IsInfinity(gap))
+                    float gap = Math.Abs(positions[0, leaf] - positions[1, leaf]);
+                    if (float.IsNaN(gap) || float.IsInfinity(gap))
                         return double.NaN;
 
                     if (gap > ClosedGapToleranceMm)

@@ -167,10 +167,10 @@ DoseCHECK results, and exercise the existing Edge and TrueBeam QA actions.
 
 ## MLC opening metrics in plan comparison
 
-For treatment beams on `Edge2018` and `TrueBeam3232`, **Compare to original
-plan** calculates mean MLC opening (MMO) from every leaf pair, including the
-first. It averages signed gaps greater than the existing 0.01 mm closure
-tolerance across the beam's control points. Crossed leaves are closed.
+**Compare to original plan** uses the historical mean MLC opening (MMO)
+calculation for all treatment beams. It skips the first leaf pair at each
+control point and averages absolute bank-to-bank gaps greater than 0.01 mm.
+This also counts crossed pairs whose absolute gap exceeds 0.01 mm.
 
 **Compare to original plan** reports the Small Aperture Score (SAS10) for
 each treatment beam below MMO. The score is the percentage of open MLC leaf
@@ -190,8 +190,8 @@ deploying the main plugin, verify a field with hand-counted leaf gaps, including
 a 10 mm gap, and representative IMRT and VMAT comparisons in Eclipse 19.0.
 Exercise reordered and unmatched beam IDs in both metrics, including a manually
 selected base plan with fewer treatment beams. Also exercise a beam without an
-MLC. For Edge and TrueBeam, verify MMO with a hand-counted opening in the first
-leaf pair and a crossed pair that contributes nothing to the mean.
+MLC. Verify MMO with a hand-counted field that has an opening in the first
+leaf pair and a crossed pair after it.
 
 ## Build
 

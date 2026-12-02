@@ -761,7 +761,7 @@ def main():
     accela_adaptation_var = tk.BooleanVar(value=False)
     chk_accela_adaptation = tk.Checkbutton(
         settings_frame,
-        text="Accela adaptation",
+        text="Skip registration (Accela, MUSIC)",
         variable=accela_adaptation_var,
     )
     chk_accela_adaptation.pack(anchor="w")
