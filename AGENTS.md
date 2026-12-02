@@ -55,16 +55,17 @@ python -m pytest
 ## C# / ESAPI Development
 
 - The production target for `eclipse_script/` is Varian ESAPI 19.0. Compile and validate against the ESAPI 19.0 assemblies in `eclipse_script/ESAPI-19.0/` and installed Online Help on the licensed Windows workstation. Do not treat older ESAPI references as the target runtime.
-- Put ESAPI- and WPF-independent logic in `eclipse_script/USZ_ARTEMIS.Core/` and cover it in `USZ_ARTEMIS.Core.Tests/`.
-- Keep Varian, WPF, and Eclipse-dependent code in `eclipse_script/USZ_ARTEMIS/`. Do not add those references to the cross-platform core or offline test solution.
+- Put ESAPI- and WPF-independent logic in `eclipse_script/USZ_ARTEMIS/Core/` and cover it in `USZ_ARTEMIS.Core.Tests/`.
+- Keep Varian, WPF, and Eclipse-dependent code in `eclipse_script/USZ_ARTEMIS/` outside `Core/`. Do not add those references to `Core/` or the offline test solution.
 
-### Core Assembly Deployment Boundary
+### Shared Core Sources
 
-- `USZ_ARTEMIS` and `USZ_ARTEMIS.Core` are separate projects, but the production Costura configuration embeds `USZ_ARTEMIS.Core` in the generated ESAPI plugin. Adding, changing, or removing a Core type or member used by the main project is therefore a deployment-impacting change, even when the source change is small.
-- When the main project starts using a new or changed Core API, rebuild the full ESAPI solution and deploy the newly generated main ESAPI assembly so it contains the matching embedded Core code.
-- Do not deploy a standalone `USZ_ARTEMIS.Core.dll` unless the packaging configuration is intentionally changed to require it. Remove stale standalone Core copies from deployment locations and restart Eclipse before validation; otherwise the runtime may load the stale file instead of the embedded version.
-- During review and handoff, explicitly identify new main-to-Core references and confirm that the production ESAPI assembly was rebuilt after the Core change.
-- Small predicates used only within one ESAPI-dependent workflow may remain in the main project when extracting them solely for testability would create unnecessary cross-assembly deployment coupling.
+- `USZ_ARTEMIS/Core/` is a folder of the main project, not a separate assembly. Its files compile into the single ESAPI plugin DLL, and `USZ_ARTEMIS.Core.Tests` compiles the same files as linked source. There is no `USZ_ARTEMIS.Core.dll` to build, embed, or deploy.
+- Code under `Core/` must not use ESAPI, WPF, or other Windows-only APIs. The offline test build fails if it does. Keep the `USZ_ARTEMIS.Core.*` namespaces.
+- Code under `Core/` must also compile in the plugin as C# 7.3 on .NET Framework 4.8. The offline build uses a newer compiler and runtime and does not catch newer language features or APIs; the Windows build of `USZ_ARTEMIS.sln` does.
+- When adding a file under `Core/`, add a matching `<Compile Include>` entry to `USZ_ARTEMIS.csproj`. The test project picks up every file under `Core/` automatically.
+- An ESAPI-independent helper that belongs to one workflow may stay outside `Core/`. Test it by linking that file in `USZ_ARTEMIS.Core.Tests.csproj`, as done for the launchers and plan-copy helpers.
+- Do not reintroduce a separate Core project or Costura-embedded Core assembly without an explicit packaging decision.
 
 ### Using the Local ESAPI References
 

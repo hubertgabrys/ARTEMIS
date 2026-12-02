@@ -2,29 +2,31 @@
 
 This folder contains the full ARTEMIS Eclipse Scripting API project.
 
-The code is split into an Eclipse-dependent application and a small portable
-core. This keeps the clinical integration in its required Windows environment
-while allowing independent logic to be tested on any supported development
-platform.
+The plugin keeps its ESAPI- and WPF-independent logic in a portable `Core/`
+folder. That code is compiled into the single plugin DLL and, as linked source,
+into a cross-platform test project. This keeps the clinical integration in its
+required Windows environment while allowing independent logic to be tested on
+any supported development platform.
 
 ## Projects and solutions
 
 | Component | Why it exists | How to use it |
 | --- | --- | --- |
-| `USZ_ARTEMIS/` | This is the main Eclipse plugin. It contains the ESAPI entry point, WPF user interface, and code that communicates with Eclipse. It targets .NET Framework 4.8 and x64 and depends on the proprietary Varian ESAPI assemblies. | Put ESAPI-, Eclipse-, and WPF-dependent code here. Build and test it through `USZ_ARTEMIS.sln` on the licensed Windows workstation. |
-| `USZ_ARTEMIS.Core/` | This library holds logic that does not need ESAPI or WPF. It targets .NET Standard 2.0 so both the .NET Framework plugin and the cross-platform test project can reference it. Separating this logic makes fast offline testing possible without Eclipse. | Put reusable calculations, validation, rules, and other independently testable logic here. Do not add Varian, WPF, or other Windows-only references. The main plugin and the test project both reference this library. |
-| `USZ_ARTEMIS.Core.Tests/` | This is the xUnit regression-test project for `USZ_ARTEMIS.Core`. It targets .NET 10 and intentionally has no reference to the main plugin, ESAPI, or WPF. | Add tests here whenever portable core behavior changes. Run them with `dotnet test USZ_ARTEMIS.Offline.sln`. These tests complement, but do not replace, Windows builds and Eclipse integration testing. |
-| `USZ_ARTEMIS.Offline.sln` | This solution contains only `USZ_ARTEMIS.Core` and `USZ_ARTEMIS.Core.Tests`. It avoids loading the main plugin and therefore does not require Visual Studio, Windows, or local ESAPI assemblies. | Use this solution for routine cross-platform development and CI of portable logic. From `eclipse_script/`, run `dotnet test USZ_ARTEMIS.Offline.sln`. |
-| `USZ_ARTEMIS.sln` | This is the production Visual Studio solution. It contains `USZ_ARTEMIS` and `USZ_ARTEMIS.Core`, matching the dependency needed to build the Eclipse plugin. It excludes the offline test project so the clinical build remains separate from the cross-platform test toolchain. | Open this solution in Visual Studio on Windows to restore packages and build the x64 Eclipse plugin. The authoritative build and all Eclipse integration testing use this solution and the intended ESAPI installation. |
+| `USZ_ARTEMIS/` | This is the main Eclipse plugin. It contains the ESAPI entry point, WPF user interface, and code that communicates with Eclipse. It targets .NET Framework 4.8 and x64 and depends on the proprietary Varian ESAPI assemblies. It builds to a single plugin DLL. | Put ESAPI-, Eclipse-, and WPF-dependent code here, outside `Core/`. Build and test it through `USZ_ARTEMIS.sln` on the licensed Windows workstation. |
+| `USZ_ARTEMIS/Core/` | This folder holds logic that does not need ESAPI or WPF, in the `USZ_ARTEMIS.Core.*` namespaces. It is part of the main project, not a separate assembly. The test project compiles the same files, which makes fast offline testing possible without Eclipse. | Put reusable calculations, validation, rules, and other independently testable logic here. Do not use Varian, WPF, or other Windows-only APIs. The code must compile as C# 7.3 on .NET Framework 4.8. List each new file in `USZ_ARTEMIS.csproj`; the test project includes the folder automatically. |
+| `USZ_ARTEMIS.Core.Tests/` | This is the xUnit regression-test project for the `Core/` logic. It targets .NET 10 and compiles `USZ_ARTEMIS/Core/` and a few ESAPI-independent plugin helpers as linked source. It has no project reference to the plugin, ESAPI, or WPF. | Add tests here whenever portable behavior changes. Run them with `dotnet test USZ_ARTEMIS.Offline.sln`. These tests complement, but do not replace, Windows builds and Eclipse integration testing. |
+| `USZ_ARTEMIS.Offline.sln` | This solution contains only `USZ_ARTEMIS.Core.Tests`. It avoids loading the main plugin and therefore does not require Visual Studio, Windows, or local ESAPI assemblies. | Use this solution for routine cross-platform development and CI of portable logic. From `eclipse_script/`, run `dotnet test USZ_ARTEMIS.Offline.sln`. |
+| `USZ_ARTEMIS.sln` | This is the production Visual Studio solution. It contains only `USZ_ARTEMIS`. It excludes the offline test project so the clinical build remains separate from the cross-platform test toolchain. | Open this solution in Visual Studio on Windows to restore packages and build the x64 Eclipse plugin. The authoritative build and all Eclipse integration testing use this solution and the intended ESAPI installation. |
 
-The dependency direction is:
+The source sharing is:
 
 ```text
-USZ_ARTEMIS ----------> USZ_ARTEMIS.Core
-USZ_ARTEMIS.Core.Tests -> USZ_ARTEMIS.Core
+USZ_ARTEMIS/Core/**/*.cs --compiled into--> USZ_ARTEMIS plugin DLL
+                         --linked into----> USZ_ARTEMIS.Core.Tests
 ```
 
-`USZ_ARTEMIS` and `USZ_ARTEMIS.Core.Tests` must not reference each other. The C#
+There are no project references between `USZ_ARTEMIS` and
+`USZ_ARTEMIS.Core.Tests`, and no separate Core assembly to deploy. The C#
 namespaces and ESAPI entry point remain stable. The production target is
 ESAPI 19.0 / Eclipse 19.0, .NET Framework 4.8, and x64. The current plugin is
 `USZ_ARTEMIS_v26.11.11.0.esapi.dll`, with assembly, file, and informational
@@ -97,8 +99,7 @@ the executable with a different working directory. Verify paths containing
 spaces, missing configuration, unavailable executable/working directory, and
 Windows denying process startup. On a test deployment, omit a required `.env`
 setting and verify that Eclipse reports the startup failure.
-The launch helper is tested offline through linked source, adding no new
-main-to-Core API references or standalone Core deployment requirement.
+The launch helper is tested offline through linked source.
 
 ## Plan copying
 
@@ -126,8 +127,8 @@ These named material overrides cannot be read through the public ESAPI 19.0
 HU overrides and the structure set's physical material table do not confirm
 the named material assignment. ARTEMIS therefore requests manual verification
 and does not report these overrides as automatically verified or change them.
-The reminder logic is tested offline through linked source and adds no new
-main-to-Core references. Rebuild and deploy the main ESAPI assembly, then verify
+The reminder logic is tested offline through linked source. Rebuild and deploy
+the main ESAPI assembly, then verify
 the information and warning dialogs on Eclipse 19.0 with each target structure
 present and absent, both Water structure IDs present, an empty target structure,
 and correct, missing, or incorrect named material overrides.
@@ -235,7 +236,7 @@ difference. Valid comparisons use informational styling. Missing, ambiguous,
 or invalid beam data produces an `n/a` warning with the reason while retaining
 an available score from the other plan.
 
-SAS10 and the complexity metrics use Core calculators embedded by Costura. After rebuilding and
+SAS10 and the complexity metrics use the Core calculators compiled into the plugin. After rebuilding and
 deploying the main plugin, verify a field with hand-counted leaf gaps, including
 a 10 mm gap, and representative IMRT and VMAT comparisons in Eclipse 19.0.
 Exercise reordered and unmatched beam IDs in both metrics, including a manually
@@ -280,23 +281,30 @@ Before clinical deployment, validate on the licensed Eclipse 19.0 workstation:
   warning-only continuation when the table is unavailable or assignment fails.
   Confirm `AcurosXB-13.5` is commissioned for the intended workflow and that
   other plans sharing the destination structure set are accounted for.
-- Deploy the rebuilt main plugin, remove stale standalone `USZ_ARTEMIS.Core.dll`
-  copies, restart Eclipse, and confirm the displayed version. Core remains
-  embedded through Costura; this migration adds no main-to-Core API references.
+- Deploy the rebuilt plugin, remove any `USZ_ARTEMIS.Core.dll` left by earlier
+  builds, restart Eclipse, and confirm the displayed version.
 
 ## Offline development on macOS
 
-Pure logic lives in `USZ_ARTEMIS.Core`, which targets .NET Standard 2.0 so the
-existing .NET Framework 4.8 plugin can consume it. Cross-platform tests target
-.NET 10 and are kept in a separate solution that does not load WPF or ESAPI:
+Pure logic lives in `USZ_ARTEMIS/Core/`. The plugin compiles it as part of its
+own .NET Framework 4.8 build. The cross-platform tests target .NET 10, compile
+the same source files, and are kept in a separate solution that does not load
+WPF or ESAPI:
 
 ```bash
 dotnet test USZ_ARTEMIS.Offline.sln
 ```
 
-The couch HU tests compile the ESAPI-independent `CouchDataExtractor.cs` as a
-linked source file. They check the production mapping and failure behavior
-without adding ESAPI/WPF dependencies or a new Core deployment dependency.
+The test project includes every file under `USZ_ARTEMIS/Core/`. It also links a
+few ESAPI-independent files from elsewhere in the plugin, such as
+`CouchDataExtractor.cs` for the couch HU tests and the launch helpers. Using any
+ESAPI or WPF type in these files breaks the offline build.
 
-Keep Varian and WPF-dependent code in `USZ_ARTEMIS`. Its authoritative build
-and all Eclipse integration testing remain Windows-only.
+The offline build uses a newer C# compiler and runtime than the plugin, which
+compiles as C# 7.3 on .NET Framework 4.8. It also reports no nullable warnings,
+because the shared code is not written for nullable analysis. A newer language
+feature or API in `Core/` therefore passes offline and fails only in the
+Windows build.
+
+Keep Varian and WPF-dependent code in `USZ_ARTEMIS` outside `Core/`. Its
+authoritative build and all Eclipse integration testing remain Windows-only.

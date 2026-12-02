@@ -30,13 +30,11 @@ Scripts folder. Follow the [ESAPI 19.0 migration and validation notes](../eclips
 including the local `CouchConfiguration` setting and verification of couch
 geometry and HU values in Eclipse 19.0.
 
-The production Costura configuration embeds `USZ_ARTEMIS.Core` in the generated
-ESAPI plugin. When Core changes, rebuild the full solution before deployment so
-the generated plugin contains the matching embedded Core code. Do not deploy a
-standalone `USZ_ARTEMIS.Core.dll` unless the packaging configuration is
-intentionally changed to require it. Remove stale standalone Core copies from
-the Published Scripts folder and restart Eclipse before validation; otherwise
-the runtime may load the stale file instead of the embedded version.
+The portable Core logic is compiled directly into the plugin DLL, so the plugin
+is the only ARTEMIS assembly to deploy. Earlier builds bundled a separate
+`USZ_ARTEMIS.Core` assembly. When first deploying a build without it, remove any
+`USZ_ARTEMIS.Core.dll` left in the Published Scripts folder and restart Eclipse
+before validation.
 
 Copy `USZ_ARTEMIS.AppPaths.example.json` beside the deployed ESAPI assembly and
 rename it to `USZ_ARTEMIS.esapi.json`. This fixed name is independent of the
