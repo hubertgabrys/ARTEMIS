@@ -1,3 +1,4 @@
+import os
 import sys
 import threading
 import tkinter as tk
@@ -7,6 +8,8 @@ from tkinter import ttk
 from types import SimpleNamespace
 
 import pytest
+from pydicom.dataset import FileDataset, FileMetaDataset
+from pydicom.uid import ExplicitVRLittleEndian, RTStructureSetStorage
 
 from artemis_preprocessing.gui import app
 from artemis_preprocessing.io.quiet_period import QUIET_WINDOW_ENV
@@ -390,8 +393,30 @@ def test_stop_during_send_waits_for_the_transfer_to_finish(workflow, monkeypatch
     assert all(delay != 5000 for delay, _ in workflow.timers.values())
 
 
-def test_accela_preprocesses_and_sends_only_new_imaging(workflow, monkeypatch):
+def test_accela_sends_new_imaging_with_structure_sets_but_no_registration(
+    workflow, monkeypatch
+):
     events = []
+    created_rtstructs = []
+
+    def create_placeholder(directory, series_uid, files):
+        rtstruct_uid = f"{series_uid}.99"
+        path = os.path.join(directory, f"RS_{series_uid}.dcm")
+        meta = FileMetaDataset()
+        meta.MediaStorageSOPClassUID = RTStructureSetStorage
+        meta.MediaStorageSOPInstanceUID = rtstruct_uid
+        meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        dataset = FileDataset(path, {}, file_meta=meta, preamble=b"\0" * 128)
+        dataset.SOPClassUID = RTStructureSetStorage
+        dataset.SOPInstanceUID = rtstruct_uid
+        dataset.SeriesInstanceUID = rtstruct_uid
+        dataset.Modality = "RTSTRUCT"
+        dataset.save_as(path)
+        created_rtstructs.append((series_uid, list(files)))
+        workflow.daily_series[rtstruct_uid] = {
+            "modality": "RTSTRUCT", "description": "Placeholder", "date": "", "time": "",
+            "files": [path], "references": [series_uid],
+        }
 
     def send_files(files, progress_callback):
         events.append(list(files))
@@ -404,6 +429,7 @@ def test_accela_preprocesses_and_sends_only_new_imaging(workflow, monkeypatch):
     monkeypatch.setattr(app, "_copy_structures_and_crop", unexpected_registration)
     monkeypatch.setattr(app, "send_files_to_aria", send_files)
     monkeypatch.setattr(app, "_is_placeholder_rtstruct", lambda _: False)
+    monkeypatch.setattr(app, "create_empty_rtstruct", create_placeholder)
     monkeypatch.setattr(
         app, "resample_mr_series_by_description", lambda *_, **__: events.append("preprocessed")
     )
@@ -420,26 +446,35 @@ def test_accela_preprocesses_and_sends_only_new_imaging(workflow, monkeypatch):
     workflow.workers.pop(0)()  # imaging
     workflow.workers.pop(0)()  # transfer
     workflow.run_timer(100)
-    assert events == ["preprocessed", [workflow.daily_file]]
+    assert events == ["preprocessed", [workflow.daily_file, "example-structures.dcm"]]
     assert workflow.base_plan_requests == [("DEMO", "Example", "1.2.1")]
-    assert workflow.sent_tree.get_children() == ("1.2.4",)
-    assert workflow.sent_tree.set("1.2.4", "files") == "1"
+    assert set(workflow.sent_tree.get_children()) == {"1.2.4", "1.2.5"}
+    assert workflow.sent_tree.set("1.2.4", "files") == "2"
 
     workflow.workers.pop(0)()  # refresh after transfer
     workflow.run_timer(5000)
     workflow.workers.pop(0)()  # unchanged imaging
     assert not workflow.workers
+    assert created_rtstructs == []
 
     workflow.daily_series["1.2.7"] = {
         **workflow.daily_series["1.2.4"], "files": ["example-new-mr.dcm"],
     }
-    workflow.daily_series["1.2.5"]["references"].append("1.2.7")
     workflow.run_timer(5000)
-    workflow.workers.pop(0)()  # newly available imaging
+    workflow.workers.pop(0)()  # newly available imaging without a structure set
+    assert created_rtstructs == [("1.2.7", ["example-new-mr.dcm"])]
+    placeholder_path = workflow.daily_series["1.2.7.99"]["files"][0]
     workflow.workers.pop(0)()  # second transfer
     workflow.run_timer(100)
 
     assert [event for event in events if isinstance(event, list)] == [
-        [workflow.daily_file], ["example-new-mr.dcm"],
+        [workflow.daily_file, "example-structures.dcm"],
+        ["example-new-mr.dcm", placeholder_path],
     ]
-    assert set(workflow.sent_tree.get_children()) == {"1.2.4", "1.2.7"}
+    assert set(workflow.sent_tree.get_children()) == {"1.2.4", "1.2.5", "1.2.7", "1.2.7.99"}
+
+    workflow.workers.pop(0)()  # refresh after transfer
+    workflow.run_timer(5000)
+    workflow.workers.pop(0)()  # unchanged imaging is not sent again
+    assert not workflow.workers
+    assert created_rtstructs == [("1.2.7", ["example-new-mr.dcm"])]

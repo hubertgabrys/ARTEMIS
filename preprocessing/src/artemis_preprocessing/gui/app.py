@@ -658,7 +658,6 @@ def main():
             on_send_to_aria(
                 selected_uids=selected_uids,
                 triggered_by_automation=True,
-                include_referenced_structures=not accela_adaptation,
             )
 
         schedule_automation_next()
@@ -695,7 +694,10 @@ def main():
         update_automation_controls()
         automation_log("Starting full automation workflow.")
         if automation_state["accela_adaptation"]:
-            automation_log("Accela adaptation enabled. Sending imaging only.")
+            automation_log(
+                "Accela adaptation enabled. Skipping registration; "
+                "sending imaging with its structure sets."
+            )
 
         def base_plan_finished(success: bool) -> None:
             automation_state["base_plan_in_progress"] = False
@@ -1455,12 +1457,7 @@ def main():
             else:
                 sent_tree.insert("", "end", iid=uid, values=values)
 
-    def on_send_to_aria(
-        selected_uids=None,
-        triggered_by_automation: bool = False,
-        *,
-        include_referenced_structures: bool = True,
-    ):
+    def on_send_to_aria(selected_uids=None, triggered_by_automation: bool = False):
         """Send selected series to Aria and track automation-related selections."""
 
         print(f"{get_datetime()} Sending to Aria {input_dir}...")
@@ -1512,11 +1509,7 @@ def main():
         if not target_set:
             return
 
-        sent_references = (
-            {uid: references_map.get(uid, []) for uid in target_set}
-            if include_referenced_structures
-            else {}
-        )
+        sent_references = {uid: references_map.get(uid, []) for uid in target_set}
         selected_files = []
         for uid in target_set:
             info = series_info.get(uid, {})
