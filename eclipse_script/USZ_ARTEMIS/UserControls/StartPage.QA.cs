@@ -144,7 +144,9 @@ namespace USZ_ARTEMIS
                 Owner = owner,
                 WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
                 ShowInTaskbar = false,
-                Width = 900,
+                // Fit the full report width, but never wider than the screen.
+                SizeToContent = SizeToContent.Width,
+                MaxWidth = SystemParameters.WorkArea.Width,
                 Height = 760,
                 MinWidth = 600,
                 MinHeight = 400,

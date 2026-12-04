@@ -154,7 +154,8 @@ the DICOM database.
 Configure `DoseCheckExecutablePath`, `DoseCheckWorkingDirectory`,
 `DoseCheckPsqaExecutablePath`, and `DoseCheckPsqaWorkingDirectory` in the local
 JSON. Deploy the executables with their existing environment configuration.
-ARTEMIS reports listener acceptance, and the final result is available in
+The exporter's console window is shown while it runs; ARTEMIS waits for it to
+close, then reports listener acceptance, and the final result is available in
 DoseCHECK. Water PSQA sends a derived DICOM set with a `_QW` plan label and
 uses the original Eclipse dose grid for comparison. The original label must
 leave room for that suffix within the DICOM 16-character limit.

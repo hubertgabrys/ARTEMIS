@@ -68,13 +68,15 @@ namespace USZ_ARTEMIS.Tools
             if (!Directory.Exists(workingDirectory))
                 throw new DirectoryNotFoundException("DoseCHECK working directory not found or inaccessible:\n" + workingDirectory);
 
+            // Show the exporter's console so its progress stays visible, as with the
+            // standalone launchers. Shell execute stays off so the exit code is read.
             return new ProcessStartInfo
             {
                 FileName = executablePath,
                 WorkingDirectory = workingDirectory,
                 Arguments = string.Join(" ", arguments.Select(value => ExternalProcessLauncher.QuoteArgument(value.Trim()))),
                 UseShellExecute = false,
-                CreateNoWindow = true
+                CreateNoWindow = false
             };
         }
     }

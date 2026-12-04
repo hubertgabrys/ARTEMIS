@@ -76,6 +76,7 @@ public sealed class DoseCheckLauncherTests : IDisposable
         Assert.Equal(folder, info.WorkingDirectory);
         Assert.Equal("\"TEST 001\" \"Test \\\"Plan\\\"\" \"2.25.1\" \"2.25.2\" \"test user\"", info.Arguments);
         Assert.False(info.UseShellExecute);
+        Assert.False(info.CreateNoWindow);
     }
 
     [Fact]
