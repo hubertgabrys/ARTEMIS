@@ -9,6 +9,7 @@ namespace USZ_ARTEMIS.Core.QA
         NoControlPoints,
         NoMlc,
         NoOpenLeafPairs,
+        UnsupportedMlc,
         Available
     }
 
@@ -22,6 +23,10 @@ namespace USZ_ARTEMIS.Core.QA
             OpenCount = openCount;
             SmallCount = smallCount;
         }
+
+        /// <summary>Result for a beam whose treatment unit does not report SAS10.</summary>
+        public static SmallApertureScoreResult UnsupportedMlc =>
+            new SmallApertureScoreResult(SmallApertureScoreStatus.UnsupportedMlc);
 
         public SmallApertureScoreStatus Status { get; }
         public double? Percentage { get; }

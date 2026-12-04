@@ -57,6 +57,16 @@ public sealed class SmallApertureScorePlanTests
     }
 
     [Fact]
+    public void Reports_the_plan_unavailable_when_a_beam_is_on_a_unit_without_sas10()
+    {
+        SmallApertureScoreResult open = Beam((0, 9));
+
+        Assert.Null(SmallApertureScoreResult.UnsupportedMlc.Percentage);
+        AssertPlanUnavailable(
+            new[] { open, SmallApertureScoreResult.UnsupportedMlc }, SmallApertureScoreStatus.UnsupportedMlc);
+    }
+
+    [Fact]
     public void Rejects_a_missing_beam_list()
     {
         Assert.Throws<ArgumentNullException>(() => SmallApertureScore.CombineBeams(null!));

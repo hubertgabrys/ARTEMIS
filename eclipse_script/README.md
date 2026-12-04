@@ -176,23 +176,30 @@ DoseCHECK results, and exercise the existing Edge and TrueBeam QA actions.
 
 ## MLC opening metrics in plan comparison
 
+**Compare to original plan** reports MLC metrics according to each beam's
+treatment unit. Edge and TrueBeam beams report the mean MLC opening (MMO) only.
+Accela1008 beams report SAS10, edge penalty, 1-MCS and penumbra ratio, but no
+MMO. A section is shown when either plan has a beam that it applies to, so an
+Edge or TrueBeam comparison shows only MMO and an Accela comparison omits MMO.
+When the two plans are on different families, such as an Accela copy compared
+with its Edge original, all sections are shown. Each beam then has values for
+its own metrics and `n/a` with the reason for the others.
+
 **Compare to original plan** uses the historical mean MLC opening (MMO)
 calculation for treatment beams on non-Accela units. It skips the first leaf
 pair at each control point and averages absolute bank-to-bank gaps greater
 than 0.01 mm. This also counts crossed pairs whose absolute gap exceeds
-0.01 mm. MMO is not calculated for Accela1008 beams. When every treatment beam
-of both plans is on Accela1008, the MMO section is omitted. Otherwise an
+0.01 mm. MMO is not calculated for Accela1008 beams. In a mixed comparison an
 Accela1008 beam shows `n/a (not for Accela)` as a warning.
 
 **Compare to original plan** reports the Small Aperture Score (SAS10) for
-each treatment beam below MMO. The score is the percentage of open MLC leaf
-pairs with a gap strictly below 10 mm. ARTEMIS pools the leaf-pair observations
-across all recorded control points in each beam, using signed bank-to-bank
-gaps from ESAPI 19.0. Each observation counts equally and the gap uses the MLC
-positions before jaw clipping.
+each Accela1008 treatment beam. The score is the percentage of open MLC
+apertures with a gap strictly below 10 mm. ARTEMIS pools the observations
+across all recorded control points in each beam. Each observation counts
+equally and the gap uses the MLC positions before jaw clipping.
 
 Accela1008 beams use a dual-layer, staggered MLC, and ESAPI reports both layers
-in one leaf array. For these beams ARTEMIS follows the Eclipse NEO definition.
+in one leaf array. ARTEMIS follows the Eclipse NEO definition.
 It intersects the layers on strips bounded by both layers' leaf boundaries and
 counts a strip as open only when its gap exceeds the 0.5 mm parking gap of
 closed leaves. The layer geometry is in `StackedMlcGeometry.Accela`. On a
@@ -207,7 +214,8 @@ observations of all treatment beams, so each one counts equally. On the
 reference plan this gave 39.2 %, matching Eclipse NEO. The mean of the field
 scores and the MU-weighted mean also rounded to 39.2 %, so that plan does not
 show which aggregation Eclipse uses. If any beam has no MLC, no control points
-or invalid leaf positions, the plan score is `n/a` with that reason.
+or invalid leaf positions, the plan score is `n/a` with that reason. A plan with
+a beam on another treatment unit shows `n/a (Accela only)`.
 
 Below SAS10, the panel reports three MLC complexity metrics for Accela1008
 beams, each in its own section. They follow the Eclipse NEO definitions in
@@ -229,8 +237,8 @@ beams, each in its own section. They follow the Eclipse NEO definitions in
 Each control point is weighted by half of the meterset segment on either side,
 as in the Eclipse NEO guide. The field value is the weighted mean over control
 points with an open aperture. The plan value is the MU-weighted mean of the
-field values. Other treatment units show `n/a (Accela only)`, because their jaw
-positions and leaf widths are not modelled.
+field values. In a mixed comparison, beams on other treatment units show
+`n/a (Accela only)`.
 
 On the two-arc reference plan, 13 of the 15 displayed values matched Eclipse
 NEO. Two differ by one unit in the last digit. Field 1 edge penalty is 0.391
@@ -256,7 +264,8 @@ MLC. Verify MMO with a hand-counted field that has an opening in the first
 leaf pair and a crossed pair after it. For Accela, compare SAS10, edge penalty,
 1-MCS and penumbra ratio with Eclipse NEO on the commissioned reference plan. A mismatch means the ESAPI leaf columns are
 not laid out as two consecutive layer blocks. Confirm that an all-Accela
-comparison shows no MMO section.
+comparison shows no MMO section, that Edge and TrueBeam comparisons show only
+MMO, and that an Accela copy compared with its original shows all sections.
 
 ## Build
 

@@ -95,22 +95,7 @@ namespace USZ_ARTEMIS
             List<Beam> therapyBeamsOriginal = originalPlan.Beams.Where(beam => !beam.IsSetupField)
                 .OrderBy(beam => beam.BeamNumber).ToList();
 
-            // MMO is not meaningful for the dual-layer Accela MLC, so skip it when every field is Accela.
-            bool allBeamsAccela = therapyBeamsSelected.Concat(therapyBeamsOriginal).All(IsAccelaBeam);
-            if (!allBeamsAccela)
-            {
-                var beamPairs = BeamPairing.ById(therapyBeamsSelected, therapyBeamsOriginal, beam => beam.Id).ToList();
-                AddMmoComparison(outputQA, beamPairs);
-                AddQaOutputSeparator(outputQA);
-            }
-
-            List<BeamMlcMetrics> mlcMetricsSelected = CalculateMlcMetrics(therapyBeamsSelected);
-            List<BeamMlcMetrics> mlcMetricsOriginal = CalculateMlcMetrics(therapyBeamsOriginal);
-            AddSas10Comparison(outputQA, mlcMetricsSelected, mlcMetricsOriginal);
-            AddQaOutputSeparator(outputQA);
-
-            AddMlcComplexityComparison(outputQA, mlcMetricsSelected, mlcMetricsOriginal);
-            AddQaOutputSeparator(outputQA);
+            AddMlcMetricsComparison(outputQA, therapyBeamsSelected, therapyBeamsOriginal);
 
             foreach (TargetVolumeComparison comparison in QA.Tools.GetAllTargetVolumeComparisons(selectedPlan, originalPlan))
             {
@@ -144,6 +129,36 @@ namespace USZ_ARTEMIS
             AddQaOutputSeparator(outputQA);
 
             txtOutputQA.Document = outputQA;
+        }
+
+        // Edge and TrueBeam beams report MMO only. Accela beams report SAS10 and the complexity metrics
+        // instead. A section is shown when either plan has a beam that it applies to.
+        private static void AddMlcMetricsComparison(FlowDocument document,
+            IReadOnlyList<Beam> selectedBeams, IReadOnlyList<Beam> referenceBeams)
+        {
+            List<Beam> allBeams = selectedBeams.Concat(referenceBeams).ToList();
+            if (allBeams.Count == 0)
+            {
+                AddQaStatusLine(document, "MLC metrics = n/a (no treatment beams)", QaStatus.Warning);
+                AddQaOutputSeparator(document);
+                return;
+            }
+
+            if (!allBeams.All(IsAccelaBeam))
+            {
+                AddMmoComparison(document, BeamPairing.ById(selectedBeams, referenceBeams, beam => beam.Id).ToList());
+                AddQaOutputSeparator(document);
+            }
+
+            if (allBeams.Any(IsAccelaBeam))
+            {
+                List<BeamMlcMetrics> selectedMetrics = CalculateMlcMetrics(selectedBeams);
+                List<BeamMlcMetrics> referenceMetrics = CalculateMlcMetrics(referenceBeams);
+                AddSas10Comparison(document, selectedMetrics, referenceMetrics);
+                AddQaOutputSeparator(document);
+                AddMlcComplexityComparison(document, selectedMetrics, referenceMetrics);
+                AddQaOutputSeparator(document);
+            }
         }
 
         private static void AddMmoComparison(FlowDocument document, IReadOnlyList<BeamPair<Beam>> beamPairs)
@@ -238,19 +253,21 @@ namespace USZ_ARTEMIS
         {
             return beams.Select(beam =>
             {
+                if (!IsAccelaBeam(beam))
+                {
+                    return new BeamMlcMetrics(beam.Id, beam.Meterset.Value,
+                        SmallApertureScoreResult.UnsupportedMlc, MlcComplexityResult.UnsupportedMlc);
+                }
+
                 List<ControlPoint> controlPoints = beam.ControlPoints.ToList();
                 List<float[,]> leafPositions = controlPoints.Select(controlPoint => controlPoint.LeafPositions).ToList();
                 // Accela reports both MLC layers in LeafPositions; score the intersected aperture.
-                bool isAccela = IsAccelaBeam(beam);
-                SmallApertureScoreResult sas10 = isAccela
-                    ? SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela)
-                    : SmallApertureScore.Calculate(leafPositions);
-                MlcComplexityResult complexity = isAccela
-                    ? MlcComplexity.CalculateField(
-                        leafPositions,
-                        controlPoints.Select(controlPoint => controlPoint.MetersetWeight).ToList(),
-                        StackedMlcGeometry.Accela)
-                    : MlcComplexityResult.UnsupportedMlc;
+                SmallApertureScoreResult sas10 =
+                    SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela);
+                MlcComplexityResult complexity = MlcComplexity.CalculateField(
+                    leafPositions,
+                    controlPoints.Select(controlPoint => controlPoint.MetersetWeight).ToList(),
+                    StackedMlcGeometry.Accela);
                 return new BeamMlcMetrics(beam.Id, beam.Meterset.Value, sas10, complexity);
             }).ToList();
         }
@@ -258,12 +275,6 @@ namespace USZ_ARTEMIS
         private static void AddSas10Comparison(FlowDocument document,
             IReadOnlyList<BeamMlcMetrics> selectedBeams, IReadOnlyList<BeamMlcMetrics> referenceBeams)
         {
-            if (selectedBeams.Count == 0 && referenceBeams.Count == 0)
-            {
-                AddQaStatusLine(document, "SAS10 = n/a (no treatment beams)", QaStatus.Warning);
-                return;
-            }
-
             foreach (var pair in BeamPairing.ById(selectedBeams, referenceBeams, beam => beam.Id))
             {
                 string selectedText = DescribeBeamSas10(pair.Selected, out double? selectedPercentage);
@@ -281,12 +292,6 @@ namespace USZ_ARTEMIS
         private static void AddMlcComplexityComparison(FlowDocument document,
             IReadOnlyList<BeamMlcMetrics> selectedBeams, IReadOnlyList<BeamMlcMetrics> referenceBeams)
         {
-            if (selectedBeams.Count == 0 && referenceBeams.Count == 0)
-            {
-                AddQaStatusLine(document, "MLC complexity = n/a (no treatment beams)", QaStatus.Warning);
-                return;
-            }
-
             var pairs = BeamPairing.ById(selectedBeams, referenceBeams, beam => beam.Id).ToList();
             MlcComplexityResult? selectedPlan = CombineMlcComplexity(selectedBeams);
             MlcComplexityResult? referencePlan = CombineMlcComplexity(referenceBeams);
@@ -419,6 +424,8 @@ namespace USZ_ARTEMIS
             {
                 case SmallApertureScoreStatus.Available:
                     return $"{percentage:F1}%";
+                case SmallApertureScoreStatus.UnsupportedMlc:
+                    return "n/a (Accela only)";
                 case SmallApertureScoreStatus.NoMlc:
                     return "n/a (no MLC)";
                 case SmallApertureScoreStatus.NoControlPoints:
