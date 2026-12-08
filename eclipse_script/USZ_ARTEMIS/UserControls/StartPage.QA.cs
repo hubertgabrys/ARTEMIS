@@ -3,14 +3,20 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Interop;
 using System.Windows.Media;
 using USZ_ARTEMIS.Configuration;
 using USZ_ARTEMIS.Core.QA;
+using USZ_ARTEMIS.Core.Report;
 using USZ_ARTEMIS.QA;
+using USZ_ARTEMIS.Tools;
 using VMS.TPS.Common.Model.API;
+using VMS.TPS.Common.Model.Types;
 
 namespace USZ_ARTEMIS
 {
@@ -22,158 +28,229 @@ namespace USZ_ARTEMIS
 
         private void BtnComparePlans_Click(object sender, RoutedEventArgs e)
         {
+            txtOutputQA.Document.Blocks.Clear();
             PlanSetup selectedPlan = GetSelectedPlan();
-            PlanSetup originalPlan = QA.Tools.GetOriginalPlan(selectedPlan);
+            if (selectedPlan == null)
+            {
+                MessageBox.Show("Open a plan to compare.", "Compare plans",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
 
-            FlowDocument outputQA = new FlowDocument
+            PlanSetup originalPlan = QA.Tools.GetOriginalPlan(selectedPlan) ?? SelectBasePlan(selectedPlan);
+            if (originalPlan == null)
+                return;
+
+            if (selectedPlan.PrimaryReferencePoint == null || originalPlan.PrimaryReferencePoint == null ||
+                selectedPlan.StructureSet == null || originalPlan.StructureSet == null)
+            {
+                MessageBox.Show(
+                    $"Both plans ({selectedPlan.Id} and {originalPlan.Id}) need a primary reference point and a structure set.",
+                    "Compare plans", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            // List fields in treatment order; pairing keeps the selected plan's order.
+            List<Beam> therapyBeamsSelected = selectedPlan.Beams.Where(beam => !beam.IsSetupField)
+                .OrderBy(beam => beam.BeamNumber).ToList();
+            List<Beam> therapyBeamsOriginal = originalPlan.Beams.Where(beam => !beam.IsSetupField)
+                .OrderBy(beam => beam.BeamNumber).ToList();
+
+            PlanComparisonReport report = BuildPlanComparison(
+                selectedPlan, originalPlan, therapyBeamsSelected, therapyBeamsOriginal);
+
+            // Accela plans get the report window with its PDF export; Edge and TrueBeam keep the text box.
+            if (therapyBeamsSelected.Count > 0 && therapyBeamsSelected.All(IsAccelaBeam))
+            {
+                FlowDocument note = new FlowDocument { PagePadding = new Thickness(4) };
+                AddQaOutputLine(note, report.Heading);
+                AddQaOutputLine(note, "The comparison report opened in a separate window. Use Save as PDF there.");
+                txtOutputQA.Document = note;
+                ShowPlanComparisonReport(report, selectedPlan, originalPlan, therapyBeamsSelected);
+                return;
+            }
+
+            txtOutputQA.Document = RenderPlanComparison(report);
+        }
+
+        private static PlanComparisonReport BuildPlanComparison(PlanSetup selectedPlan, PlanSetup originalPlan,
+            IReadOnlyList<Beam> therapyBeamsSelected, IReadOnlyList<Beam> therapyBeamsOriginal)
+        {
+            var groups = new List<PlanComparisonGroup>();
+            groups.AddRange(PlanComparisonReport.PrescriptionChecks(
+                selectedPlan.DosePerFraction.ValueAsString.Equals(originalPlan.DosePerFraction.ValueAsString),
+                selectedPlan.PrimaryReferencePoint.Id.Equals(originalPlan.PrimaryReferencePoint.Id)));
+
+            groups.AddRange(MlcMetricComparison.Groups(
+                therapyBeamsSelected.Select(ReadMlcMetrics).ToList(),
+                therapyBeamsOriginal.Select(ReadMlcMetrics).ToList()));
+
+            groups.Add(new PlanComparisonGroup(PlanComparisonReport.TargetVolumesTitle,
+                QA.Tools.GetAllTargetVolumeComparisons(selectedPlan, originalPlan)
+                    .Select(comparison => PlanComparisonLine.Check(comparison.Text, comparison.Status))));
+
+            groups.Add(PlanComparisonReport.MonitorUnitChange(
+                therapyBeamsSelected.Sum(beam => beam.Meterset.Value),
+                therapyBeamsOriginal.Sum(beam => beam.Meterset.Value)));
+
+            return new PlanComparisonReport(selectedPlan.Id, originalPlan.Id, groups);
+        }
+
+        /// <summary>The QA text box: the heading, then every group followed by a separator.</summary>
+        private static FlowDocument RenderPlanComparison(PlanComparisonReport report)
+        {
+            FlowDocument document = new FlowDocument
             {
                 PagePadding = new Thickness(4)
             };
-
-            bool isDosePerFractionIdentical =
-                selectedPlan.DosePerFraction.ValueAsString.Equals(originalPlan.DosePerFraction.ValueAsString);
-            if (isDosePerFractionIdentical)
+            AddQaOutputLine(document, report.Heading);
+            foreach (PlanComparisonGroup group in report.Groups)
             {
-                AddQaStatusLine(
-                    outputQA,
-                    "Dose/fx is identical",
-                    QaStatusClassifier.ForMatch(isDosePerFractionIdentical));
-            }
-            else
-            {
-                AddQaStatusLine(
-                    outputQA,
-                    "Dose/fx is different!",
-                    QaStatusClassifier.ForMatch(isDosePerFractionIdentical));
-            }
-            AddQaOutputSeparator(outputQA);
-
-            bool isReferencePointIdentical =
-                selectedPlan.PrimaryReferencePoint.Id.Equals(originalPlan.PrimaryReferencePoint.Id);
-            if (isReferencePointIdentical)
-            {
-                AddQaStatusLine(
-                    outputQA,
-                    "Ref. point is identical",
-                    QaStatusClassifier.ForMatch(isReferencePointIdentical));
-            }
-            else
-            {
-                AddQaStatusLine(
-                    outputQA,
-                    "Ref. point is different!",
-                    QaStatusClassifier.ForMatch(isReferencePointIdentical));
-            }
-            AddQaOutputSeparator(outputQA);
-
-            List<Beam> inBeamsSelected = selectedPlan.Beams.ToList();
-            List<Beam> therapyBeamsSelected = new List<Beam>();
-            foreach (Beam beam in inBeamsSelected)
-            {
-                if (!beam.IsSetupField)
+                foreach (PlanComparisonLine line in group.Lines)
                 {
-                    therapyBeamsSelected.Add(beam);
+                    if (line.Status.HasValue)
+                        AddQaStatusLine(document, line.Text, line.Status.Value);
+                    else
+                        AddQaOutputLine(document, line.Text);
                 }
+                AddQaOutputSeparator(document);
             }
 
-            int numberOfTherapyBeamsSelected = therapyBeamsSelected.Count;
+            return document;
+        }
 
-            List<double> adaptedMmos = new List<double>();
-            int counterSelected = 0;
-            foreach (double mmo in MetricsCalc.MMO(selectedPlan.Beams))
+        private void ShowPlanComparisonReport(PlanComparisonReport report, PlanSetup selectedPlan,
+            PlanSetup originalPlan, IReadOnlyList<Beam> therapyBeamsSelected)
+        {
+            string patientId = context.Patient?.Id ?? "";
+            string courseId = selectedPlan.Course?.Id ?? "?";
+            string machines = string.Join(", ", therapyBeamsSelected
+                .Select(beam => beam.TreatmentUnit?.Id ?? "no machine")
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+            string description = $"Patient {patientId}   |   Course {courseId}   |   Plan {selectedPlan.Id}   |   " +
+                $"Base plan {originalPlan.Id}   |   Machine {machines}";
+            var provenance = new ReportProvenance(
+                GetPluginVersion(), DateTime.Now, context.CurrentUser?.Name, context.CurrentUser?.Id);
+            string fileName = PlanComparisonView.SafeFileName(
+                $"Plan_Comparison_ESAPI_{patientId}_{courseId}_{selectedPlan.Id}_vs_{originalPlan.Id}.pdf");
+
+            var owner = ResolveShownOwnerWindow();
+            if (owner != null)
+                new WindowInteropHelper(owner).EnsureHandle();
+
+            var window = new Window
             {
-                if (counterSelected != 0 && counterSelected <= numberOfTherapyBeamsSelected)
-                {
-                    adaptedMmos.Add(mmo);
-                }
-                counterSelected++;
-            }
+                Title = $"{PlanComparisonText.Title} - {PlanComparisonText.Subtitle} - {courseId} / {selectedPlan.Id} vs {originalPlan.Id}",
+                Owner = owner,
+                WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+                ShowInTaskbar = false,
+                // Fit the full report width, but never wider than the screen.
+                SizeToContent = SizeToContent.Width,
+                MaxWidth = SystemParameters.WorkArea.Width,
+                Height = 760,
+                MinWidth = 600,
+                MinHeight = 400,
+                Content = new PlanComparisonView(report, description, provenance, patientId, fileName)
+            };
+            window.ShowDialog();
+        }
 
-            List<double> originalMmos = new List<double>();
-            int counterOriginal = 0;
-            foreach (double mmo in MetricsCalc.MMO(originalPlan.Beams))
+        private static string GetPluginVersion()
+        {
+            Assembly assembly = typeof(StartPage).Assembly;
+            AssemblyInformationalVersionAttribute informational =
+                assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            return informational?.InformationalVersion ?? assembly.GetName().Version.ToString();
+        }
+
+        private static bool IsAccelaBeam(Beam beam)
+        {
+            return DoseCheckLauncher.IsAccelaMachine(beam.TreatmentUnit?.Id);
+        }
+
+        private static BeamMlcMetrics ReadMlcMetrics(Beam beam)
+        {
+            // Like USZ_MLC_Calculator, weight the plan values only by a meterset given in MU.
+            MetersetValue meterset = beam.Meterset;
+            double monitorUnits = meterset.Unit == DosimeterUnit.MU ? meterset.Value : double.NaN;
+            if (!IsAccelaBeam(beam))
+                return BeamMlcMetrics.ForMmo(beam.Id, monitorUnits, MetricsCalc.GetMeanMlcOpening(beam));
+
+            List<ControlPoint> controlPoints = beam.ControlPoints.ToList();
+            List<float[,]> leafPositions = controlPoints.Select(controlPoint => controlPoint.LeafPositions).ToList();
+            // Accela reports both MLC layers in LeafPositions; score the intersected aperture.
+            SmallApertureScoreResult sas10 =
+                SmallApertureScore.Calculate(leafPositions, StackedMlcGeometry.Accela);
+            MlcComplexityResult complexity = MlcComplexity.CalculateField(
+                leafPositions,
+                controlPoints.Select(controlPoint => controlPoint.MetersetWeight).ToList(),
+                StackedMlcGeometry.Accela);
+            return BeamMlcMetrics.ForAccela(beam.Id, monitorUnits, sas10, complexity);
+        }
+
+        private PlanSetup SelectBasePlan(PlanSetup selectedPlan)
+        {
+            Course course = selectedPlan.Course;
+            var candidates = course.PlanSetups
+                .Where(plan => !string.Equals(plan.Id, selectedPlan.Id, StringComparison.Ordinal))
+                .OrderBy(plan => plan.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (candidates.Count == 0)
             {
-                if (counterOriginal != 0 && counterOriginal <= numberOfTherapyBeamsSelected)
-                {
-                    originalMmos.Add(mmo);
-                }
-                counterOriginal++;
+                MessageBox.Show($"Course {course.Id} has no other plans to compare with {selectedPlan.Id}.",
+                    "Select base plan", MessageBoxButton.OK, MessageBoxImage.Information);
+                return null;
             }
 
-            int numberOfMmoPairs = Math.Min(adaptedMmos.Count, originalMmos.Count);
-            for (int i = 0; i < numberOfMmoPairs; i++)
+            var owner = ResolveShownOwnerWindow();
+            if (owner != null)
+                new WindowInteropHelper(owner).EnsureHandle();
+
+            var dialog = new Window
             {
-                double adaptedMmo = adaptedMmos[i];
-                double originalMmo = originalMmos[i];
-
-                if (Math.Abs(originalMmo) < 1e-9)
-                {
-                    AddQaStatusLine(
-                        outputQA,
-                        "MMO = " + adaptedMmo.ToString("F1") +
-                        " mm (reference " + originalMmo.ToString("F1") +
-                        " mm; n/a)",
-                        QaStatusClassifier.ForMmoChange(null));
-                }
-                else
-                {
-                    double changePerc = 100.0 * (adaptedMmo - originalMmo) / originalMmo;
-                    double displayedChangePerc =
-                        QaStatusClassifier.RoundPercentageForDisplay(changePerc, 1);
-                    string sign = displayedChangePerc >= 0 ? "+" : "";
-
-                    AddQaStatusLine(
-                        outputQA,
-                        "MMO = " + adaptedMmo.ToString("F1") +
-                        " mm (reference " + originalMmo.ToString("F1") +
-                        " mm; " + sign + displayedChangePerc.ToString("F1") + "%)",
-                        QaStatusClassifier.ForMmoChange(displayedChangePerc));
-                }
-            }
-            AddQaOutputSeparator(outputQA);
-
-            foreach (TargetVolumeComparison comparison in QA.Tools.GetAllTargetVolumeComparisons(selectedPlan, originalPlan))
+                Title = "Select base plan",
+                Owner = owner,
+                WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+                ShowInTaskbar = false,
+                Width = 420,
+                Height = 340,
+                MinWidth = 340,
+                MinHeight = 260
+            };
+            var prompt = new TextBlock
             {
-                AddQaStatusLine(
-                    outputQA,
-                    comparison.Text,
-                    comparison.Status);
-            }
-            AddQaOutputSeparator(outputQA);
+                Text = $"No original plan was found automatically for {selectedPlan.Id}. " +
+                       $"Select a base plan from course {course.Id}.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            var plans = new ListBox { ItemsSource = candidates, DisplayMemberPath = nameof(PlanSetup.Id) };
+            var compare = new Button { Content = "Compare", MinWidth = 80, IsDefault = true, IsEnabled = false };
+            plans.SelectionChanged += (sender, args) => compare.IsEnabled = plans.SelectedItem != null;
+            compare.Click += (sender, args) => dialog.DialogResult = true;
 
-            double totalMuSelected = 0;
-            double totalMuOriginal = 0;
-            for (int iBeam = 0; iBeam < numberOfTherapyBeamsSelected; iBeam++)
+            var buttons = new StackPanel
             {
-                totalMuSelected += therapyBeamsSelected[iBeam].Meterset.Value;
-            }
-
-            List<Beam> inBeamsOriginal = originalPlan.Beams.ToList();
-            List<Beam> therapyBeamsOriginal = new List<Beam>();
-            foreach (Beam beam in inBeamsOriginal)
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            buttons.Children.Add(compare);
+            buttons.Children.Add(new Button
             {
-                if (!beam.IsSetupField)
-                {
-                    therapyBeamsOriginal.Add(beam);
-                }
-            }
+                Content = "Cancel", MinWidth = 80, IsCancel = true, Margin = new Thickness(8, 0, 0, 0)
+            });
 
-            int numberOfTherapyBeamsOriginal = therapyBeamsOriginal.Count;
-            for (int iBeam = 0; iBeam < numberOfTherapyBeamsOriginal; iBeam++)
-            {
-                totalMuOriginal += therapyBeamsOriginal[iBeam].Meterset.Value;
-            }
+            var content = new DockPanel { Margin = new Thickness(12) };
+            DockPanel.SetDock(prompt, Dock.Top);
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            content.Children.Add(prompt);
+            content.Children.Add(buttons);
+            content.Children.Add(plans);
+            dialog.Content = content;
 
-            double muChangePerc = 100 * (totalMuSelected - totalMuOriginal) / totalMuOriginal;
-            double displayedMuChangePerc =
-                QaStatusClassifier.RoundPercentageForDisplay(muChangePerc, 1);
-            AddQaStatusLine(
-                outputQA,
-                "MUs Change = " + displayedMuChangePerc.ToString("F1") + " %",
-                QaStatusClassifier.ForSymmetricChange(displayedMuChangePerc));
-            AddQaOutputSeparator(outputQA);
-
-            txtOutputQA.Document = outputQA;
+            return dialog.ShowDialog() == true ? (PlanSetup)plans.SelectedItem : null;
         }
 
         private static void AddQaStatusLine(FlowDocument document, string text, QaStatus status)
@@ -210,7 +287,7 @@ namespace USZ_ARTEMIS
 
         private static void AddQaOutputSeparator(FlowDocument document)
         {
-            AddQaOutputLine(document, "________________________________");
+            AddQaOutputLine(document, "________________");
             document.Blocks.Add(new Paragraph
             {
                 Margin = new Thickness(0),
@@ -218,7 +295,34 @@ namespace USZ_ARTEMIS
             });
         }
 
-        private void BtnPerformQA_Click(object sender, RoutedEventArgs e)
+        private void CbMachine_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateQaActions();
+        }
+
+        private void UpdateQaActions()
+        {
+            // SelectionChanged can fire before the QA buttons are created by XAML.
+            if (btnDoseCheckWaterQa == null)
+                return;
+
+            string machineId = GetSelectedMachineId();
+            bool isAccela = DoseCheckLauncher.IsAccelaMachine(machineId);
+            bool isSciMoCaMachine = string.Equals(machineId, "Edge2018", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(machineId, "TrueBeam3232", StringComparison.OrdinalIgnoreCase);
+
+            btnSendSciMoCa.Visibility = isSciMoCaMachine ? Visibility.Visible : Visibility.Collapsed;
+            btnSendDoseCheck.Visibility = isAccela ? Visibility.Visible : Visibility.Collapsed;
+            btnDoseCheckWaterQa.IsEnabled = isAccela;
+        }
+
+        private void BtnEclipseWaterQa_Click(object sender, RoutedEventArgs e)
+        {
+            if (TryGetQaPlan(out _))
+                PerformEclipseWaterQa();
+        }
+
+        private void PerformEclipseWaterQa()
         {
             Course qaCourse = Tools.Actions.CreateQaCourse(context, GetSelectedCourse());
             qaCourse.CopyPlanSetup(GetSelectedPlan());
@@ -237,15 +341,85 @@ namespace USZ_ARTEMIS
             SyntheticCT.CreatePDF(context, GetSelectedPlan(), qaPlanWater);
         }
 
-        private void BtnSendToSciMoCa_Click(object sender, RoutedEventArgs e)
+        private void BtnSendSciMoCa_Click(object sender, RoutedEventArgs e)
         {
-            string patientId = context.Patient.Id;
-            string planSetupId = context.PlanSetup.Id;
-            string planSetupUID = context.PlanSetup.UID;
-            string planDoseUID = context.PlanSetup.Dose.UID;
-            string username = Environment.UserName;
+            if (!TryGetQaPlan(out PlanSetup plan))
+                return;
 
-            Scimoca.SendToScimoca(patientId, planSetupId, planSetupUID, planDoseUID, username);
+            try
+            {
+                if (!plan.IsDoseValid || string.IsNullOrWhiteSpace(plan.Dose?.UID))
+                    throw new InvalidOperationException("Calculate the dose of the open plan before sending it.");
+
+                Scimoca.SendToScimoca(context.Patient.Id, plan.Id, plan.UID, plan.Dose.UID, Environment.UserName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Send to SciMoCa", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void BtnSendDoseCheck_Click(object sender, RoutedEventArgs e)
+        {
+            if (TryGetQaPlan(out PlanSetup plan, requireAccela: true))
+                await RunDoseCheckAsync(plan, waterPsqa: false);
+        }
+
+        private async void BtnDoseCheckWaterQa_Click(object sender, RoutedEventArgs e)
+        {
+            if (TryGetQaPlan(out PlanSetup plan, requireAccela: true))
+                await RunDoseCheckAsync(plan, waterPsqa: true);
+        }
+
+        private bool TryGetQaPlan(out PlanSetup plan, bool requireAccela = false)
+        {
+            plan = GetSelectedPlan();
+            try
+            {
+                if (plan == null || context.Patient == null)
+                    throw new InvalidOperationException("Open the treatment plan in Eclipse before running QA.");
+
+                DoseCheckLauncher.ValidateQaMachine(GetSelectedMachineId(), plan.Beams
+                    .Where(beam => !beam.IsSetupField)
+                    .Select(beam => beam.TreatmentUnit?.Id), requireAccela);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Treatment Machine", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+        }
+
+        private async Task RunDoseCheckAsync(PlanSetup plan, bool waterPsqa)
+        {
+            string title = waterPsqa ? "DoseCHECK water PSQA" : "Send to DoseCHECK";
+            string executable = waterPsqa ? AppPaths.DoseCheckPsqaExecutablePath : AppPaths.DoseCheckExecutablePath;
+            string workingDirectory = waterPsqa ? AppPaths.DoseCheckPsqaWorkingDirectory : AppPaths.DoseCheckWorkingDirectory;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(AppPaths.ConfigurationLoadError))
+                    throw new InvalidOperationException(AppPaths.ConfigurationLoadError);
+                if (!plan.IsDoseValid)
+                    throw new InvalidOperationException("Calculate and save the dose of the open plan before exporting it.");
+
+                var startInfo = DoseCheckLauncher.CreateStartInfo(executable, workingDirectory,
+                    context.Patient.Id, plan.Id, plan.UID, plan.Dose?.UID, Environment.UserName, waterPsqa);
+                int exitCode = await ExternalProcessLauncher.RunAsync(startInfo);
+                if (exitCode != 0)
+                    throw new InvalidOperationException(
+                        $"The exporter exited with code {exitCode}. Verify that the plan and dose were saved in Eclipse.\n" +
+                        $"Review the exporter log in {Path.Combine(Path.GetDirectoryName(executable), "logs")} " +
+                        "and check DoseCHECK for partial delivery before retrying.");
+
+                MessageBox.Show(
+                    "The DoseCHECK DICOM listener accepted the export. Check DoseCHECK for the result.",
+                    title, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void BtnPerformRegCheck_Click(object sender, RoutedEventArgs e)

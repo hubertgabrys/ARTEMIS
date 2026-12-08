@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Single source of the ESAPI plugin version. Change only this value to bump it.
+    The build derives the DLL name (USZ_ARTEMIS_v<version>.esapi.dll), the assembly,
+    file, and informational versions, and the version in the Eclipse window title.
+    Format: four numeric parts (YY.M.D.N by convention, N starting at 0 each day), each 0-65534.
+  -->
+  <PropertyGroup>
+    <ArtemisVersion>26.12.4.3</ArtemisVersion>
+  </PropertyGroup>
+</Project>

@@ -2,11 +2,11 @@
 
 ## ARTEMIS Preprocessing
 
-Install Python 3.12.
+Install Python 3.13.
 
 ```bash
 cd preprocessing
-python3.12 -m venv .venv
+python3.13 -m venv .venv
 . .venv/bin/activate
 python -m pip install -c constraints-dev.txt -e '.[dev]'
 python -m pytest

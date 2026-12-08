@@ -8,6 +8,7 @@ patient:
 
 paths:
   input_dir: "D:/ARTEMIS/input"
+  imaging_quiet_window_seconds: 15
   baseplan_dir: "D:/ARTEMIS/baseplans"
   registration_log_file: "D:/ARTEMIS/logs/registration_log.csv"
   registration_log_analysis_file: "D:/ARTEMIS/logs/registration_log_analysis.csv"
