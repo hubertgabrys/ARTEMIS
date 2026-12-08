@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="USZ_ARTEMIS.StartPage"
+<UserControl x:Class="USZ_ARTEMIS.StartPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -114,9 +114,9 @@
                       ShowsPreview="True"
                       Background="#22000000"/>
 
-        <!-- MIDDLE PANEL: preprocessing, Plan Adaptation, and QA -->
         <Grid Grid.Column="2">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -130,15 +130,23 @@
                         Margin="0"/>
             </GroupBox>
 
+            <GroupBox Header="Treatment Machine" Grid.Row="1">
+                <ComboBox x:Name="cbMachine" SelectedIndex="0"
+                          SelectionChanged="CbMachine_SelectionChanged">
+                    <ComboBoxItem Content="Edge2018"/>
+                    <ComboBoxItem Content="TrueBeam3232"/>
+                    <ComboBoxItem Content="Accela1008"/>
+                </ComboBox>
+            </GroupBox>
+
             <!-- Plan Adaptation -->
-            <GroupBox Header="Plan Adaptation" Grid.Row="1">
+            <GroupBox Header="Plan Adaptation" Grid.Row="2">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -170,54 +178,46 @@
                               Grid.Row="1" Grid.Column="1"
                               Margin="0,0,0,8" SelectionChanged="cbStructureSets_SelectionChanged"/>
 
-                    <!-- Machine selection -->
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Machine:" Margin="0,0,8,8"/>
-                    <ComboBox x:Name="cbMachine"
-                              Grid.Row="2" Grid.Column="1"
-                              Margin="0,0,0,8"
-                              SelectedIndex="0"
-                              SelectionChanged="cbMachine_SelectionChanged">
-                        <ComboBoxItem Content="Edge2018"/>
-                        <ComboBoxItem Content="TrueBeam3232"/>
-                    </ComboBox>
-
                     <!-- Copy plan -->
                     <Button x:Name="btnCopyPlan"
-                            Grid.Row="3" Grid.ColumnSpan="2"
+                            Grid.Row="2" Grid.ColumnSpan="2"
                             Content="Copy original plan to new structure set"
                             Click="BtnCopyPlan_Click"/>
                 </Grid>
             </GroupBox>
 
-            <!-- QA (buttons only now) -->
-            <GroupBox Header="QA" Grid.Row="2">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
+            <!-- QA -->
+            <GroupBox Header="QA" Grid.Row="3">
+                <StackPanel>
                     <Button x:Name="btnComparePlans"
-                            Grid.Row="0"
                             Content="Compare to original plan"
-                            Click="BtnComparePlans_Click"
-                            Margin="0,0,0,8"/>
+                            Click="BtnComparePlans_Click"/>
 
-                    <Button x:Name="btnSendToSciMoCa"
-                            Grid.Row="1"
-                            Content="Send to SciMoCa"
-                            Click="BtnSendToSciMoCa_Click"
-                            Margin="0,0,0,8"/>
-
-                    <Button x:Name="btnPerformQA"
-                            Grid.Row="2"
-                            Content="Perform PSQA (water recalculation)"
-                            Click="BtnPerformQA_Click"
-                            Margin="0,0,0,8"/>
-                </Grid>
+                    <StackPanel>
+                        <!-- Exactly one send action is visible: SciMoCa for Edge/TrueBeam, DoseCHECK for Accela. -->
+                        <UniformGrid Rows="1">
+                            <Button x:Name="btnSendSciMoCa"
+                                    Content="Send to SciMoCa"
+                                    Click="BtnSendSciMoCa_Click"/>
+                            <Button x:Name="btnSendDoseCheck"
+                                    Content="Send to DoseCHECK"
+                                    Click="BtnSendDoseCheck_Click"
+                                    Visibility="Collapsed"/>
+                        </UniformGrid>
+                        <UniformGrid Rows="1">
+                            <Button x:Name="btnEclipseWaterQa"
+                                    Content="sCT QA (Eclipse)"
+                                    Click="BtnEclipseWaterQa_Click"/>
+                            <Button x:Name="btnDoseCheckWaterQa"
+                                    Content="sCT QA (DoseCHECK)"
+                                    Click="BtnDoseCheckWaterQa_Click"
+                                    Margin="8,0,0,8"
+                                    IsEnabled="False"
+                                    ToolTip="Available only for Accela1008."
+                                    ToolTipService.ShowOnDisabled="True"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </StackPanel>
             </GroupBox>
         </Grid>
 

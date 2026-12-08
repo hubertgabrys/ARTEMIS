@@ -2,11 +2,13 @@
 
 ## Python Executable
 
-Build the executable on Windows:
+Build the executable on Windows with Python 3.13 (x64), from the project virtual environment.
+`constraints-dev.txt` pins PyInstaller and its dependencies, so every build uses the same toolchain:
 
-```bash
+```powershell
 cd preprocessing
-python packaging/pyinstaller/generate_exe.py
+.venv\Scripts\python -m pip install -c constraints-dev.txt -e . pyinstaller
+.venv\Scripts\python packaging/pyinstaller/generate_exe.py
 ```
 
 Deploy `artemis_preprocessing.exe` and the local `.env` file to the approved server folder.
@@ -25,18 +27,17 @@ The production target is Varian ESAPI 19.0. Build
 `eclipse_script/ESAPI-19.0/` using Visual
 Studio on the licensed Windows workstation.
 
-Deploy the generated `USZ_ARTEMIS_v26.11.11.0.esapi.dll` to the Varian Published
-Scripts folder. Follow the [ESAPI 19.0 migration and validation notes](../eclipse_script/README.md),
+Deploy the generated `USZ_ARTEMIS_v<version>.esapi.dll` to the Varian Published
+Scripts folder, where `<version>` is `ArtemisVersion` in
+`eclipse_script/USZ_ARTEMIS/Version.props`. Follow the [ESAPI 19.0 migration and validation notes](../eclipse_script/README.md),
 including the local `CouchConfiguration` setting and verification of couch
 geometry and HU values in Eclipse 19.0.
 
-The production Costura configuration embeds `USZ_ARTEMIS.Core` in the generated
-ESAPI plugin. When Core changes, rebuild the full solution before deployment so
-the generated plugin contains the matching embedded Core code. Do not deploy a
-standalone `USZ_ARTEMIS.Core.dll` unless the packaging configuration is
-intentionally changed to require it. Remove stale standalone Core copies from
-the Published Scripts folder and restart Eclipse before validation; otherwise
-the runtime may load the stale file instead of the embedded version.
+The portable Core logic is compiled directly into the plugin DLL, so the plugin
+is the only ARTEMIS assembly to deploy. Earlier builds bundled a separate
+`USZ_ARTEMIS.Core` assembly. When first deploying a build without it, remove any
+`USZ_ARTEMIS.Core.dll` left in the Published Scripts folder and restart Eclipse
+before validation.
 
 Copy `USZ_ARTEMIS.AppPaths.example.json` beside the deployed ESAPI assembly and
 rename it to `USZ_ARTEMIS.esapi.json`. This fixed name is independent of the

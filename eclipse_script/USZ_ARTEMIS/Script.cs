@@ -9,10 +9,7 @@ using USZ_ARTEMIS.DataQualification;
 using USZ_ARTEMIS.UserControls;
 using VMS.TPS.Common.Model.API;
 
-// TODO: Replace the following version attributes by creating AssemblyInfo.cs. You can do this in the properties of the Visual Studio project.
-[assembly: AssemblyVersion("26.11.11.0")]
-[assembly: AssemblyFileVersion("26.11.11.0")]
-[assembly: AssemblyInformationalVersion("26.11.11.0")]
+// The assembly version attributes are generated at build time from Version.props.
 
 // Script requires write access.
 [assembly: ESAPIScript(IsWriteable = true)]
@@ -46,7 +43,7 @@ namespace VMS.TPS
             Patient patient = context.Patient;
             patient.BeginModifications();
 
-            window.Title = "ARTEMIS v26.11.11.0";
+            window.Title = "ARTEMIS v" + GetPluginVersion();
             window.Width = 1200;
             window.Height = 700;
 
@@ -60,6 +57,14 @@ namespace VMS.TPS
             // Add content to window
             var myWindow = new MainWindow(context, window, clinicalVersion);
             window.Content = myWindow;
+        }
+
+        private static string GetPluginVersion()
+        {
+            Assembly assembly = typeof(Script).Assembly;
+            AssemblyInformationalVersionAttribute informational =
+                assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            return informational?.InformationalVersion ?? assembly.GetName().Version.ToString();
         }
     }
 }

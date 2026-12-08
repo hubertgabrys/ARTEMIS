@@ -2,33 +2,43 @@
 
 This folder contains the full ARTEMIS Eclipse Scripting API project.
 
-The code is split into an Eclipse-dependent application and a small portable
-core. This keeps the clinical integration in its required Windows environment
-while allowing independent logic to be tested on any supported development
-platform.
+The plugin keeps its ESAPI- and WPF-independent logic in a portable `Core/`
+folder. That code is compiled into the single plugin DLL and, as linked source,
+into a cross-platform test project. This keeps the clinical integration in its
+required Windows environment while allowing independent logic to be tested on
+any supported development platform.
 
 ## Projects and solutions
 
 | Component | Why it exists | How to use it |
 | --- | --- | --- |
-| `USZ_ARTEMIS/` | This is the main Eclipse plugin. It contains the ESAPI entry point, WPF user interface, and code that communicates with Eclipse. It targets .NET Framework 4.8 and x64 and depends on the proprietary Varian ESAPI assemblies. | Put ESAPI-, Eclipse-, and WPF-dependent code here. Build and test it through `USZ_ARTEMIS.sln` on the licensed Windows workstation. |
-| `USZ_ARTEMIS.Core/` | This library holds logic that does not need ESAPI or WPF. It targets .NET Standard 2.0 so both the .NET Framework plugin and the cross-platform test project can reference it. Separating this logic makes fast offline testing possible without Eclipse. | Put reusable calculations, validation, rules, and other independently testable logic here. Do not add Varian, WPF, or other Windows-only references. The main plugin and the test project both reference this library. |
-| `USZ_ARTEMIS.Core.Tests/` | This is the xUnit regression-test project for `USZ_ARTEMIS.Core`. It targets .NET 10 and intentionally has no reference to the main plugin, ESAPI, or WPF. | Add tests here whenever portable core behavior changes. Run them with `dotnet test USZ_ARTEMIS.Offline.sln`. These tests complement, but do not replace, Windows builds and Eclipse integration testing. |
-| `USZ_ARTEMIS.Offline.sln` | This solution contains only `USZ_ARTEMIS.Core` and `USZ_ARTEMIS.Core.Tests`. It avoids loading the main plugin and therefore does not require Visual Studio, Windows, or local ESAPI assemblies. | Use this solution for routine cross-platform development and CI of portable logic. From `eclipse_script/`, run `dotnet test USZ_ARTEMIS.Offline.sln`. |
-| `USZ_ARTEMIS.sln` | This is the production Visual Studio solution. It contains `USZ_ARTEMIS` and `USZ_ARTEMIS.Core`, matching the dependency needed to build the Eclipse plugin. It excludes the offline test project so the clinical build remains separate from the cross-platform test toolchain. | Open this solution in Visual Studio on Windows to restore packages and build the x64 Eclipse plugin. The authoritative build and all Eclipse integration testing use this solution and the intended ESAPI installation. |
+| `USZ_ARTEMIS/` | This is the main Eclipse plugin. It contains the ESAPI entry point, WPF user interface, and code that communicates with Eclipse. It targets .NET Framework 4.8 and x64 and depends on the proprietary Varian ESAPI assemblies. It builds to a single plugin DLL. | Put ESAPI-, Eclipse-, and WPF-dependent code here, outside `Core/`. Build and test it through `USZ_ARTEMIS.sln` on the licensed Windows workstation. |
+| `USZ_ARTEMIS/Core/` | This folder holds logic that does not need ESAPI or WPF, in the `USZ_ARTEMIS.Core.*` namespaces. It is part of the main project, not a separate assembly. The test project compiles the same files, which makes fast offline testing possible without Eclipse. | Put reusable calculations, validation, rules, and other independently testable logic here. Do not use Varian, WPF, or other Windows-only APIs. The code must compile as C# 7.3 on .NET Framework 4.8. List each new file in `USZ_ARTEMIS.csproj`; the test project includes the folder automatically. |
+| `USZ_ARTEMIS.Core.Tests/` | This is the xUnit regression-test project for the `Core/` logic. It targets .NET 10 and compiles `USZ_ARTEMIS/Core/` and a few ESAPI-independent plugin helpers as linked source. It has no project reference to the plugin, ESAPI, or WPF. | Add tests here whenever portable behavior changes. Run them with `dotnet test USZ_ARTEMIS.Offline.sln`. These tests complement, but do not replace, Windows builds and Eclipse integration testing. |
+| `USZ_ARTEMIS.Offline.sln` | This solution contains only `USZ_ARTEMIS.Core.Tests`. It avoids loading the main plugin and therefore does not require Visual Studio, Windows, or local ESAPI assemblies. | Use this solution for routine cross-platform development and CI of portable logic. From `eclipse_script/`, run `dotnet test USZ_ARTEMIS.Offline.sln`. |
+| `USZ_ARTEMIS.sln` | This is the production Visual Studio solution. It contains only `USZ_ARTEMIS`. It excludes the offline test project so the clinical build remains separate from the cross-platform test toolchain. | Open this solution in Visual Studio on Windows to restore packages and build the x64 Eclipse plugin. The authoritative build and all Eclipse integration testing use this solution and the intended ESAPI installation. |
 
-The dependency direction is:
+The source sharing is:
 
 ```text
-USZ_ARTEMIS ----------> USZ_ARTEMIS.Core
-USZ_ARTEMIS.Core.Tests -> USZ_ARTEMIS.Core
+USZ_ARTEMIS/Core/**/*.cs --compiled into--> USZ_ARTEMIS plugin DLL
+                         --linked into----> USZ_ARTEMIS.Core.Tests
 ```
 
-`USZ_ARTEMIS` and `USZ_ARTEMIS.Core.Tests` must not reference each other. The C#
+There are no project references between `USZ_ARTEMIS` and
+`USZ_ARTEMIS.Core.Tests`, and no separate Core assembly to deploy. The C#
 namespaces and ESAPI entry point remain stable. The production target is
-ESAPI 19.0 / Eclipse 19.0, .NET Framework 4.8, and x64. The current plugin is
-`USZ_ARTEMIS_v26.11.11.0.esapi.dll`, with assembly, file, and informational
-version `26.11.11.0`.
+ESAPI 19.0 / Eclipse 19.0, .NET Framework 4.8, and x64.
+
+## Versioning
+
+The plugin version has a single source: `ArtemisVersion` in
+`USZ_ARTEMIS/Version.props`. To bump it, change only that value. The build
+derives the DLL name `USZ_ARTEMIS_v<version>.esapi.dll`, the assembly, file,
+and informational versions, and the version shown in the Eclipse window title.
+The value must have four numeric parts (by convention `YY.M.D.N`), each at most
+65534. `PluginVersionSourceTests` in the offline tests fails if the version
+literal is copied into another plugin source file.
 
 ## Required Local Files
 
@@ -97,8 +107,7 @@ the executable with a different working directory. Verify paths containing
 spaces, missing configuration, unavailable executable/working directory, and
 Windows denying process startup. On a test deployment, omit a required `.env`
 setting and verify that Eclipse reports the startup failure.
-The launch helper is tested offline through linked source, adding no new
-main-to-Core API references or standalone Core deployment requirement.
+The launch helper is tested offline through linked source.
 
 ## Plan copying
 
@@ -126,11 +135,138 @@ These named material overrides cannot be read through the public ESAPI 19.0
 HU overrides and the structure set's physical material table do not confirm
 the named material assignment. ARTEMIS therefore requests manual verification
 and does not report these overrides as automatically verified or change them.
-The reminder logic is tested offline through linked source and adds no new
-main-to-Core references. Rebuild and deploy the main ESAPI assembly, then verify
+The reminder logic is tested offline through linked source. Rebuild and deploy
+the main ESAPI assembly, then verify
 the information and warning dialogs on Eclipse 19.0 with each target structure
 present and absent, both Water structure IDs present, an empty target structure,
 and correct, missing, or incorrect named material overrides.
+
+## Accela QA and plan adaptation
+
+Choose `Accela1008` under **Treatment Machine** to enable both **Send to SciMoCa**
+and **Send to DoseCHECK**. For water recalculation, choose **sCT QA (Eclipse)**
+or **sCT QA (DoseCHECK)**. Calculate and save the adapted plan in Eclipse and
+reopen ARTEMIS with that plan active before exporting. ARTEMIS checks the
+treatment beams against the selected machine and QA workflow. The DoseCHECK
+exporter also requires the saved Eclipse plan ID to match the RT Plan Label in
+the DICOM database.
+
+Configure `DoseCheckExecutablePath`, `DoseCheckWorkingDirectory`,
+`DoseCheckPsqaExecutablePath`, and `DoseCheckPsqaWorkingDirectory` in the local
+JSON. Deploy the executables with their existing environment configuration.
+The exporter's console window is shown while it runs; ARTEMIS waits for it to
+close, then reports listener acceptance, and the final result is available in
+DoseCHECK. Water PSQA sends a derived DICOM set with a `_QW` plan label and
+uses the original Eclipse dose grid for comparison. The original label must
+leave room for that suffix within the DICOM 16-character limit.
+
+Set `AccelaPlanCopyEnabled` to `true` where the source beam configurations,
+Accela retargeting, existing IGRT couch model and configuration, and calculation
+model have been commissioned. QA of an existing Accela plan is available
+independently of this setting. On Eclipse 19.0, verify setup and treatment beam
+geometry, MLC and control-point compatibility, couch placement, and explicit
+cleanup or discard instructions on incompatible inputs.
+
+SciMoCa, standard DoseCHECK, and DoseCHECK water PSQA use the same
+`FLAG_BLOCK_SCRIPT` on the production SMB share. Drain in-flight exports and
+update or roll back the three exporters together, including the paths used by
+standalone Eclipse scripts. Validate permissions and lock handoff in separate
+Citrix sessions on one host and across hosts before clinical deployment. Use
+commissioned test cases to verify all four Accela QA actions, including both
+DoseCHECK results, and exercise the existing Edge and TrueBeam QA actions.
+
+## MLC opening metrics in plan comparison
+
+**Compare to original plan** reports MLC metrics according to each beam's
+treatment unit. Edge and TrueBeam beams report the mean MLC opening (MMO) only.
+Accela1008 beams report SAS10, edge penalty, 1-MCS and penumbra ratio, but no
+MMO. A section is shown when either plan has a beam that it applies to, so an
+Edge or TrueBeam comparison shows only MMO and an Accela comparison omits MMO.
+When the two plans are on different families, such as an Accela copy compared
+with its Edge original, all sections are shown. Each beam then has values for
+its own metrics and `n/a` with the reason for the others.
+
+**Compare to original plan** uses the historical mean MLC opening (MMO)
+calculation for treatment beams on non-Accela units. It skips the first leaf
+pair at each control point and averages absolute bank-to-bank gaps greater
+than 0.01 mm. This also counts crossed pairs whose absolute gap exceeds
+0.01 mm. MMO is not calculated for Accela1008 beams. In a mixed comparison an
+Accela1008 beam shows `n/a (not for Accela)` as a warning.
+
+**Compare to original plan** reports the Small Aperture Score (SAS10) for
+each Accela1008 treatment beam. The score is the percentage of open MLC
+apertures with a gap strictly below 10 mm. ARTEMIS pools the observations
+across all recorded control points in each beam. Each observation counts
+equally and the gap uses the MLC positions before jaw clipping.
+
+Accela1008 beams use a dual-layer, staggered MLC, and ESAPI reports both layers
+in one leaf array. ARTEMIS follows the Eclipse NEO definition.
+It intersects the layers on strips bounded by both layers' leaf boundaries and
+counts a strip as open only when its gap exceeds the 0.5 mm parking gap of
+closed leaves. The layer geometry is in `StackedMlcGeometry.Accela`. On a
+two-arc VMAT reference plan, this reproduced the Eclipse NEO values of 38.7 % and 39.7 %, while the
+per-leaf-pair score gave 48.2 % and 47.5 %. The geometry assumes that the 93
+ESAPI leaf columns hold the 46-pair distal layer and then the 47-pair proximal
+layer. Because the layers are staggered, swapping the two blocks changes only
+the outermost strips.
+
+After the fields, the panel reports a plan SAS10. It pools the open
+observations of all treatment beams, so each one counts equally. On the
+reference plan this gave 39.2 %, matching Eclipse NEO. The mean of the field
+scores and the MU-weighted mean also rounded to 39.2 %, so that plan does not
+show which aggregation Eclipse uses. If any beam has no MLC, no control points
+or invalid leaf positions, the plan score is `n/a` with that reason. A plan with
+a beam on another treatment unit shows `n/a (Accela only)`.
+
+Below SAS10, the panel reports three MLC complexity metrics for Accela1008
+beams, each in its own section. They follow the Eclipse NEO definitions in
+`reference/eclipse_algorithms/` and use the same layer intersection and
+0.5 mm open threshold as SAS10:
+
+- **Edge penalty** (1/mm, Younge et al. 2012) sums perimeter over area for
+  each separate aperture of a control point. Adjacent open strips belong to the
+  same aperture only when their leaf intervals overlap. The perimeter counts
+  the leaf-side edges, so the tip edges are left out.
+- **1-MCS** (McNiven et al. 2010) is one minus the product of the leaf
+  sequence variability of both banks and the aperture area variability. The
+  aperture area variability is relative to the largest opening of each strip
+  over the field.
+- **Penumbra ratio** (%) is the area within 2.8 mm of the leaf tips and within
+  2.3 mm of exposed leaf sides, divided by the aperture area. Overlapping bands
+  are counted once.
+
+Each control point is weighted by half of the meterset segment on either side,
+as in the Eclipse NEO guide. The field value is the weighted mean over control
+points with an open aperture. The plan value is the MU-weighted mean of the
+field values. In a mixed comparison, beams on other treatment units show
+`n/a (Accela only)`.
+
+On the two-arc reference plan, 13 of the 15 displayed values matched Eclipse
+NEO. Two differ by one unit in the last digit. Field 1 edge penalty is 0.391
+1/mm against 0.392 (unrounded 0.3906). The plan penumbra ratio is 50.2 %
+against 50.3 % (unrounded 50.23 %). The plan edge penalty and 1-MCS confirm the
+MU-weighted plan rule. The cause of these two differences is not known, and
+they do not depend on the ESAPI layer order.
+
+The QA panel lists fields in beam-number order of the selected plan, followed by
+reference-only fields in their own beam-number order. It matches treatment beams by exact ID for all metrics. MMO
+shows the relative percentage change. SAS10 shows the difference in percentage
+points, as does penumbra ratio. Edge penalty and 1-MCS show the absolute
+difference. Valid comparisons use informational styling. Missing, ambiguous,
+or invalid beam data produces an `n/a` warning with the reason while retaining
+an available score from the other plan.
+
+SAS10 and the complexity metrics use the Core calculators compiled into the plugin. After rebuilding and
+deploying the main plugin, verify a field with hand-counted leaf gaps, including
+a 10 mm gap, and representative IMRT and VMAT comparisons in Eclipse 19.0.
+Exercise reordered and unmatched beam IDs in both metrics, including a manually
+selected base plan with fewer treatment beams. Also exercise a beam without an
+MLC. Verify MMO with a hand-counted field that has an opening in the first
+leaf pair and a crossed pair after it. For Accela, compare SAS10, edge penalty,
+1-MCS and penumbra ratio with Eclipse NEO on the commissioned reference plan. A mismatch means the ESAPI leaf columns are
+not laid out as two consecutive layer blocks. Confirm that an all-Accela
+comparison shows no MMO section, that Edge and TrueBeam comparisons show only
+MMO, and that an Accela copy compared with its original shows all sections.
 
 ## Build
 
@@ -155,27 +291,41 @@ Before clinical deployment, validate on the licensed Eclipse 19.0 workstation:
   assignment failures. If cleanup or restoration fails, discard the changes.
 - Exercise plan copying, structure creation and metadata rules, clinical-goal
   evaluation, and QA/reporting against commissioned test cases.
+- Exercise **Compare to original plan** with exact and shortened ID matches.
+  Confirm each compares automatically. Use an unmatched ID in a course with
+  several plans and verify the picker offers only the other plans in that
+  course. Select a base plan and check its ID in the report. Repeat and cancel,
+  including by closing the picker, and confirm the report area clears. With
+  only one plan in the course, confirm the action explains that there are no
+  other plans to compare.
 - Verify automatic material table assignment, an already matching table, and
   warning-only continuation when the table is unavailable or assignment fails.
   Confirm `AcurosXB-13.5` is commissioned for the intended workflow and that
   other plans sharing the destination structure set are accounted for.
-- Deploy the rebuilt main plugin, remove stale standalone `USZ_ARTEMIS.Core.dll`
-  copies, restart Eclipse, and confirm the displayed version. Core remains
-  embedded through Costura; this migration adds no main-to-Core API references.
+- Deploy the rebuilt plugin, remove any `USZ_ARTEMIS.Core.dll` left by earlier
+  builds, restart Eclipse, and confirm the displayed version.
 
 ## Offline development on macOS
 
-Pure logic lives in `USZ_ARTEMIS.Core`, which targets .NET Standard 2.0 so the
-existing .NET Framework 4.8 plugin can consume it. Cross-platform tests target
-.NET 10 and are kept in a separate solution that does not load WPF or ESAPI:
+Pure logic lives in `USZ_ARTEMIS/Core/`. The plugin compiles it as part of its
+own .NET Framework 4.8 build. The cross-platform tests target .NET 10, compile
+the same source files, and are kept in a separate solution that does not load
+WPF or ESAPI:
 
 ```bash
 dotnet test USZ_ARTEMIS.Offline.sln
 ```
 
-The couch HU tests compile the ESAPI-independent `CouchDataExtractor.cs` as a
-linked source file. They check the production mapping and failure behavior
-without adding ESAPI/WPF dependencies or a new Core deployment dependency.
+The test project includes every file under `USZ_ARTEMIS/Core/`. It also links a
+few ESAPI-independent files from elsewhere in the plugin, such as
+`CouchDataExtractor.cs` for the couch HU tests and the launch helpers. Using any
+ESAPI or WPF type in these files breaks the offline build.
 
-Keep Varian and WPF-dependent code in `USZ_ARTEMIS`. Its authoritative build
-and all Eclipse integration testing remain Windows-only.
+The offline build uses a newer C# compiler and runtime than the plugin, which
+compiles as C# 7.3 on .NET Framework 4.8. It also reports no nullable warnings,
+because the shared code is not written for nullable analysis. A newer language
+feature or API in `Core/` therefore passes offline and fails only in the
+Windows build.
+
+Keep Varian and WPF-dependent code in `USZ_ARTEMIS` outside `Core/`. Its
+authoritative build and all Eclipse integration testing remain Windows-only.

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 import pydicom
+from pydicom.dataset import Dataset
+from pydicom.sequence import Sequence
 from tqdm import tqdm
 
 from artemis_preprocessing.utils import float_to_ds_string
@@ -30,6 +32,7 @@ ROI_DISPLAY_COLOR_MAP = {
 }
 
 SLICE_PLANE_TOLERANCE_MM = 0.1
+CROP_BOUNDARY_TOLERANCE_MM = 1e-6
 
 
 def _contour_points(contour):
@@ -46,7 +49,7 @@ def _contour_points(contour):
 
 
 def _ring_slice_range(rtstruct):
-    """Return the source-frame slice normal and inclusive +2cm helper extent."""
+    """Return the helper number, source-frame normal and inclusive extent."""
     helpers = [
         roi for roi in getattr(rtstruct, "StructureSetROISequence", [])
         if str(getattr(roi, "ROIName", "")).casefold().startswith("ptv")
@@ -74,12 +77,12 @@ def _ring_slice_range(rtstruct):
 
     positions = []
     for contour in contours:
-        positions.append(_contour_slice_position(contour, normal))
-    return normal, min(positions), max(positions)
+        positions.append(_contour_slice_position(_contour_points(contour), normal))
+    return number, normal, min(positions), max(positions)
 
 
-def _contour_slice_position(contour, normal):
-    projections = _contour_points(contour) @ normal
+def _contour_slice_position(points, normal):
+    projections = points @ normal
     if float(np.ptp(projections)) > SLICE_PLANE_TOLERANCE_MM:
         raise ValueError("Contour does not lie on a single +2cm helper slice plane")
     return float(np.mean(projections))
@@ -214,17 +217,19 @@ def read_new_rtstruct(current_directory, series_uid=None):
     return rtstruct, rtstruct_filename
 
 
-def copy_structures(current_directory, patient_id, rtplan_label, rigid_transform,
-                    series_uid=None, base_series_uid=None, progress_callback=None,
-                    propagate_ptvs=False):
-    """Copy structures from the base plan RTSTRUCT to the daily RTSTRUCT."""
+def _prepare_structure_copy(current_directory, patient_id, rtplan_label, rigid_transform,
+                            series_uid=None, base_series_uid=None, progress_callback=None,
+                            propagate_ptvs=False):
+    """Load the inputs and provide an in-memory builder for staged propagation."""
 
     # Read the base and new RTSTRUCT files referencing the chosen series.
     rtstruct_base = read_base_rtstruct(patient_id, rtplan_label, series_uid=base_series_uid)
     rtstruct_new, rtstruct_new_filename = read_new_rtstruct(current_directory, series_uid)
     if rtstruct_base is None or rtstruct_new is None or not rtstruct_new_filename:
         raise ValueError("Base or daily RTSTRUCT could not be found")
-    slice_normal, lowest_ring_slice, highest_ring_slice = _ring_slice_range(rtstruct_base)
+    ring_number, slice_normal, lowest_ring_slice, highest_ring_slice = _ring_slice_range(
+        rtstruct_base
+    )
     rtstruct_new = copy.deepcopy(rtstruct_new)
 
     # Extract plan suffix (e.g. "_1a") from the plan label if present
@@ -457,108 +462,132 @@ def copy_structures(current_directory, patient_id, rtplan_label, rigid_transform
         if not skip_roi(getattr(roi, "ROIName", ""), getattr(roi, "ROINumber", None))
     }
 
-    # Validate and select copied contours before changing the daily RTSTRUCT.
-    kept_numbers = set()
-    selected_by_item = {}
-    for roi_contour in getattr(rtstruct_base, "ROIContourSequence", []):
-        number = getattr(roi_contour, "ReferencedROINumber", None)
-        if number not in candidate_numbers:
-            continue
-        selected = []
-        for contour in getattr(roi_contour, "ContourSequence", []):
-            position = _contour_slice_position(contour, slice_normal)
-            if (lowest_ring_slice - SLICE_PLANE_TOLERANCE_MM <= position
-                    <= highest_ring_slice + SLICE_PLANE_TOLERANCE_MM):
-                selected.append(contour)
-        if selected:
-            kept_numbers.add(number)
-            selected_by_item[id(roi_contour)] = selected
+    roi_lookup = {
+        roi.ROINumber: getattr(roi, "ROIName", "")
+        for roi in rtstruct_base.StructureSetROISequence
+        if getattr(roi, "ROINumber", None) in candidate_numbers
+    }
+    copied_ring = {}
 
-    rtstruct_new.StructureSetROISequence = pydicom.sequence.Sequence()
-    rtstruct_new.ROIContourSequence = pydicom.sequence.Sequence()
-    rtstruct_new.RTROIObservationsSequence = pydicom.sequence.Sequence()
+    def build_rtstruct(*, ring_only=False, target_slice_range=None):
+        # For linear registrations, transforming the centroid gives the same
+        # slice position as averaging transformed vertices. Leave contours near
+        # a slice boundary to the exact check after DICOM coordinate formatting.
+        filter_to_target = (
+            target_slice_range is not None
+            and getattr(rigid_transform, "IsLinear", lambda: False)()
+        )
+        if filter_to_target:
+            target_normal, lower, upper = target_slice_range
+            lower -= CROP_BOUNDARY_TOLERANCE_MM
+            upper += CROP_BOUNDARY_TOLERANCE_MM
 
-    # --- Step 1: Filter Structure Set ROI Sequence ---
-    # Process each ROI item based on its ROI Name (tag 3006,0026).
-    # Record its associated ROI Number (tag 3006,0022) and copy the ROI item into the new StructureSetROISequence.
-    approved_roi_numbers = set()
-    # Build a lookup from ROI Number to ROI Name (for later use in Step 2)
-    roi_lookup = {}
-    for roi in rtstruct_base.StructureSetROISequence:
-        roi_name = getattr(roi, "ROIName", "")
-        roi_number = getattr(roi, "ROINumber", None)
-        if roi_number not in candidate_numbers or roi_number not in kept_numbers:
-            continue
-        if roi_number is not None:
-            approved_roi_numbers.add(roi_number)
-            roi_lookup[roi_number] = roi_name  # store the name
+        approved_numbers = set()
+        copied_items = []
+        sequence = rtstruct_base.ROIContourSequence
+        iterator = sequence
+        if not ring_only and progress_callback is None:
+            iterator = tqdm(sequence, desc="ROIContourSequence")
+        for index, roi_contour in enumerate(iterator, 1):
+            number = getattr(roi_contour, "ReferencedROINumber", None)
+            if number not in candidate_numbers or (ring_only and number != ring_number):
+                continue
+            new_item = copied_ring.get(index)
+            if new_item is None:
+                selected = []
+                inside_ring = False
+                for contour in getattr(roi_contour, "ContourSequence", []):
+                    points = _contour_points(contour)
+                    position = _contour_slice_position(points, slice_normal)
+                    if not (lowest_ring_slice - SLICE_PLANE_TOLERANCE_MM <= position
+                            <= highest_ring_slice + SLICE_PLANE_TOLERANCE_MM):
+                        continue
+                    inside_ring = True
+                    if filter_to_target:
+                        center = rigid_transform.TransformPoint(tuple(points.mean(axis=0)))
+                        target_position = float(target_normal @ center)
+                        if np.isfinite(target_position) and not lower <= target_position <= upper:
+                            continue
+                    selected.append(contour)
+                if not inside_ring:
+                    continue
+
+                # Copy the ROI attributes and only the contours that need transformation.
+                new_item = Dataset({
+                    element.tag: copy.deepcopy(element)
+                    for element in roi_contour
+                    if element.keyword != "ContourSequence"
+                })
+                new_item.ContourSequence = Sequence()
+                roi_name = roi_lookup[number]
+                _apply_roi_display_color(new_item, roi_name)
+                print(f"Copying ROI {number} ({roi_name})")
+                for contour in selected:
+                    new_contour = copy.deepcopy(contour)
+                    new_contour.ContourData = transform_contour_points(
+                        rigid_transform, contour.ContourData
+                    )
+                    new_item.ContourSequence.append(new_contour)
+                if ring_only:
+                    copied_ring[index] = new_item
+            approved_numbers.add(number)
+            copied_items.append(new_item)
+            if not ring_only and progress_callback:
+                progress_callback(index, len(sequence))
+
+        copied_rois = Sequence()
+        for roi in rtstruct_base.StructureSetROISequence:
+            if getattr(roi, "ROINumber", None) not in approved_numbers:
+                continue
             new_roi = copy.deepcopy(roi)
-
             if target_for_uid:
                 new_roi.ReferencedFrameOfReferenceUID = target_for_uid
+            copied_rois.append(new_roi)
 
-            rtstruct_new.StructureSetROISequence.append(new_roi)
-
-    # --- Step 2: Copy and Transform ROI Contour Sequence ---
-    # Process ROI contour items only if their Referenced ROI Number (tag 3006,0084)
-    # is part of the approved ROI numbers.
-    sequence = rtstruct_base.ROIContourSequence
-    iterator = tqdm(sequence, desc="ROIContourSequence") if progress_callback is None else sequence
-    total = len(sequence)
-    for idx, roi_contour in enumerate(iterator, 1):
-        # Retrieve the Referenced ROI Number (tag 3006,0084)
-        ref_roi_num = getattr(roi_contour, "ReferencedROINumber", None)
-        if ref_roi_num not in approved_roi_numbers or id(roi_contour) not in selected_by_item:
-            continue
-
-        # Look up the ROI name that corresponds to this contour using the ROI number.
-        roi_name = roi_lookup.get(ref_roi_num, "")
-        new_roi_contour = copy.deepcopy(roi_contour)
-        new_roi_contour.ContourSequence = pydicom.sequence.Sequence(
-            copy.deepcopy(selected_by_item[id(roi_contour)])
+        rtstruct_new.StructureSetROISequence = copied_rois
+        rtstruct_new.ROIContourSequence = Sequence(copied_items)
+        rtstruct_new.RTROIObservationsSequence = Sequence(
+            copy.deepcopy(obs)
+            for obs in getattr(rtstruct_base, "RTROIObservationsSequence", [])
+            if getattr(obs, "ReferencedROINumber", None) in approved_numbers
         )
-        _apply_roi_display_color(new_roi_contour, roi_name)
-        print(f"Copying ROI {ref_roi_num} ({roi_name})")
-        for contour in new_roi_contour.ContourSequence:
-            new_data = transform_contour_points(rigid_transform, contour.ContourData)
-            contour.ContourData = [str(value) for value in new_data]
+        # _copy_limbus_structures(rtstruct_new, current_directory, series_uid=series_uid)
+        return rtstruct_new
 
-        rtstruct_new.ROIContourSequence.append(new_roi_contour)
-        if progress_callback:
-            progress_callback(idx, total)
+    return Path(current_directory) / rtstruct_new_filename, build_rtstruct
 
-    # --- Step 3: Copy RT ROI Observations Sequence ---
-    # Each observation item is included only if its Referenced ROI Number (tag 3006,0084)
-    # matches one of the approved ROI numbers.
-    if hasattr(rtstruct_base, "RTROIObservationsSequence"):
-        for obs in rtstruct_base.RTROIObservationsSequence:
-            ref_roi_num = getattr(obs, "ReferencedROINumber", None)
-            if ref_roi_num not in approved_roi_numbers:
-                continue
-            new_obs = copy.deepcopy(obs)
-            rtstruct_new.RTROIObservationsSequence.append(new_obs)
 
-    # --- Step 4: Copy supplemental limbus structures when available ---
-    # _copy_limbus_structures(rtstruct_new, current_directory, series_uid=series_uid)
+def _write_staged_rtstruct(path, rtstruct):
+    pydicom.dcmwrite(path, rtstruct, write_like_original=False)
+    written = pydicom.dcmread(path)
+    if (len(written.StructureSetROISequence) != len(rtstruct.StructureSetROISequence)
+            or len(written.ROIContourSequence) != len(rtstruct.ROIContourSequence)
+            or len(written.RTROIObservationsSequence) != len(rtstruct.RTROIObservationsSequence)
+            or [len(item.ContourSequence) for item in written.ROIContourSequence]
+            != [len(item.ContourSequence) for item in rtstruct.ROIContourSequence]):
+        raise ValueError("Staged RTSTRUCT did not retain the copied contours")
 
-    # --- Save the Updated RTSTRUCT ---
-    output_filename = os.path.join(current_directory, rtstruct_new_filename)
+
+def _save_structure_copy(output_path, rtstruct):
     descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{rtstruct_new_filename}.", suffix=".tmp", dir=current_directory
+        prefix=f".{output_path.name}.", suffix=".tmp", dir=output_path.parent
     )
     os.close(descriptor)
     try:
-        pydicom.dcmwrite(temporary_name, rtstruct_new, write_like_original=False)
-        written = pydicom.dcmread(temporary_name)
-        if (len(written.StructureSetROISequence) != len(rtstruct_new.StructureSetROISequence)
-                or len(written.ROIContourSequence) != len(rtstruct_new.ROIContourSequence)
-                or len(written.RTROIObservationsSequence)
-                != len(rtstruct_new.RTROIObservationsSequence)
-                or [len(item.ContourSequence) for item in written.ROIContourSequence]
-                != [len(item.ContourSequence) for item in rtstruct_new.ROIContourSequence]):
-            raise ValueError("Staged RTSTRUCT did not retain the copied contours")
-        os.replace(temporary_name, output_filename)
+        _write_staged_rtstruct(temporary_name, rtstruct)
+        os.replace(temporary_name, output_path)
     finally:
         Path(temporary_name).unlink(missing_ok=True)
-    # print(f"Updated RTSTRUCT saved to {output_filename}")
-    return output_filename
+
+
+def copy_structures(current_directory, patient_id, rtplan_label, rigid_transform,
+                    series_uid=None, base_series_uid=None, progress_callback=None,
+                    propagate_ptvs=False):
+    """Copy structures from the base plan RTSTRUCT to the daily RTSTRUCT."""
+    output_path, build_rtstruct = _prepare_structure_copy(
+        current_directory, patient_id, rtplan_label, rigid_transform,
+        series_uid=series_uid, base_series_uid=base_series_uid,
+        progress_callback=progress_callback, propagate_ptvs=propagate_ptvs,
+    )
+    _save_structure_copy(output_path, build_rtstruct())
+    return str(output_path)

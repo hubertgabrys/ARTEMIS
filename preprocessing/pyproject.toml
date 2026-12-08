@@ -7,7 +7,7 @@ name = "artemis_preprocessing"
 version = "0.1.0"
 description = "TB adaption workflow tools"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 dependencies = [
     "joblib",
     "matplotlib",
